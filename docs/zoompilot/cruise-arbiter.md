@@ -46,6 +46,12 @@ same frame as the button events and the setpoint writer. It reuses the upstream
 - `active`: a limit change prompts when `confirm_needed_for_change` says so (below the
   confirm speed threshold every change prompts; at or above it a new target above the
   threshold auto-applies and only announces).
+- `SpeedLimitAutoLower` (off by default): a limit at or below the driver's set speed never
+  prompts, from any state; it activates and caps the plan. It is compared with `v_cruise`,
+  not the dash, because ICBM walks the dash down to an active limit and 30 -> 45 under a 60
+  setpoint is still a slowdown from what the driver asked for. A limit above the setpoint
+  still prompts, since confirming it raises the setpoint. A dismiss holds until the next
+  limit change, and nothing applies under a driver who is dialing.
 
 The published surface is `carStateSP.zoompilot.cruiseSession`: `state`, `vCap`, `lastIntent`,
 `announceCounter`. `vCap` is the plan cap in m/s: the session target while active, the

@@ -296,6 +296,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RouteRecorder", {PERSISTENT | BACKUP, BOOL, "0"}},
 
     // Speed Limit
+    {"SpeedLimitAutoLower", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SpeedLimitMode", {PERSISTENT | BACKUP, INT, "1"}},
     {"SpeedLimitOffsetType", {PERSISTENT | BACKUP, INT, "0"}},
     {"SpeedLimitPolicy", {PERSISTENT | BACKUP, INT, "2"}},

@@ -1,3 +1,15 @@
+<img src="docs/lanpilot-logo.png" width="140" alt="LanPilot logo: 兰, orchid">
+
+# LanPilot
+
+A fork of [zoompilot](https://github.com/zoompilot/zoompilot) being tuned for the 2023 Hyundai Elantra Hybrid Limited, with Jetlink support. zoompilot is itself a fork of [sunnypilot](https://github.com/sunnypilot/sunnypilot). 兰 (lán) means orchid.
+
+**This is experimental software and has not been tested in a car yet.** You are responsible for driving at all times.
+
+Everything below is zoompilot's own README.
+
+---
+
 # zoompilot
 
 A Mazda-optimized fork of [sunnypilot](https://github.com/sunnypilot/sunnypilot) for the CX-5 and CX-9. My goal is to enable the best steering possible and support all sunnypilot features on the 2022-2025 CX-5, staying within openpilot's safety guidelines.

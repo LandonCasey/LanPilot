@@ -16,7 +16,8 @@ from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import pcm_
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.source_auto import car_shows_limit
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets import get_highlighted_description
-from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, option_item_sp, simple_button_item_sp, LineSeparatorSP
+from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, option_item_sp, simple_button_item_sp, toggle_item_sp, \
+  LineSeparatorSP
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.network import NavButton
 from openpilot.system.ui.widgets.scroller_tici import Scroller
@@ -68,6 +69,16 @@ class SpeedLimitSettingsLayout(Widget):
       button_width=380,
     )
 
+    self._auto_lower = toggle_item_sp(
+      title=lambda: tr("Slow Without Asking"),
+      description=lambda: tr("Assist slows to a lower speed limit without asking, and never goes above the speed you set. " +
+                             "It still asks before raising your set speed. Press + or - to cancel until the limit changes."),
+      param="SpeedLimitAutoLower",
+    )
+    # where only the driver can move the set speed, assist never asks
+    self._auto_lower.set_visible(lambda: ui_state.CP is not None and not pcm_machine_owns_sla(ui_state.CP, ui_state.has_icbm)
+                                 and ui_state.params.get("SpeedLimitMode", return_default=True) == int(SpeedLimitMode.assist))
+
     self._source_button = simple_button_item_sp(
       button_text=lambda: tr("Customize Source"),
       button_width=720,
@@ -95,6 +106,7 @@ class SpeedLimitSettingsLayout(Widget):
 
     items = [
       self._speed_limit_mode,
+      self._auto_lower,
       LineSeparatorSP(40),
       self._source_button,
       LineSeparatorSP(40),

@@ -23,7 +23,7 @@ MODEL_COLOR = rl.Color(255, 255, 255, int(255 * 0.9 * 0.65))
 class MiciHomeLayoutSP(MiciHomeLayout):
   def __init__(self):
     super().__init__()
-    self._openpilot_label = UnifiedLabel("zoompilot", font_size=88, font_weight=FontWeight.AUDIOWIDE, max_width=480, wrap_text=False)
+    self._openpilot_label = UnifiedLabel("LanPilot", font_size=88, font_weight=FontWeight.AUDIOWIDE, max_width=480, wrap_text=False)
     # upstream's retired long press, which switched experimental mode, switches Set Speed Assist
     self.set_long_press_callback(ui_state.toggle_speed_assist)
     # after the network icon, where upstream showed experimental mode: alpha longitudinal, then

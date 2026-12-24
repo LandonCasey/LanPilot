@@ -381,3 +381,74 @@ class TestCruiseArbiterNonPcm:
     self.active_at(40, 35)
     assert self.announces(40, 40)
     assert self.arb.state == SpeedLimitAssistState.active
+
+  # SpeedLimitAutoLower
+
+  def auto(self, set_mph):
+    self.arb.auto_lower = True  # not the param: it would leak into other tests
+    self.v_cruise_kph = set_mph * CV.MPH_TO_KPH
+
+  def engage(self, cluster_mph, limit_mph):
+    for _ in range(int(ARBITER_GUARD_PERIOD / DT_CTRL) + 2):
+      self.frame(cluster_mph, limit_mph)
+
+  def cap_mph(self):
+    return round(self.arb.v_cap / self.MPH)
+
+  def test_auto_lower_off_by_default(self):
+    assert not self.arb.auto_lower
+    self.v_cruise_kph = 45 * CV.MPH_TO_KPH
+    self.engage(45, 30)
+    assert self.arb.state == SpeedLimitAssistState.preActive
+
+  def test_auto_lower_applies_below_confirm_threshold(self):
+    self.auto(45)
+    self.engage(45, 30)
+    assert self.arb.state == SpeedLimitAssistState.active
+    assert self.cap_mph() == 30
+    assert self.arb.announce_counter == 1
+    assert round(self.v_cruise_kph * CV.KPH_TO_MPH) == 45
+
+  def test_auto_lower_rises_back_to_setpoint_with_dash_walked_down(self):
+    self.auto(45)
+    self.engage(45, 30)
+    self.frame(30, 40)  # ICBM has walked the dash to 30
+    assert self.arb.state == SpeedLimitAssistState.active
+    assert self.cap_mph() == 40
+
+  def test_auto_lower_still_asks_above_setpoint(self):
+    self.auto(35)
+    self.engage(35, 45)
+    assert self.arb.state == SpeedLimitAssistState.preActive
+    assert round(self.v_cruise_kph * CV.KPH_TO_MPH) == 35
+
+  def test_auto_lower_replaces_open_prompt(self):
+    self.auto(35)
+    self.engage(35, 45)
+    self.frame(35, 25)
+    assert self.arb.state == SpeedLimitAssistState.active
+    assert self.cap_mph() == 25
+
+  def test_auto_lower_dismiss_holds_until_next_limit(self):
+    self.auto(45)
+    self.engage(45, 30)
+    self.press(ButtonType.accelCruise, 30, 30)
+    self.settle_dial(31, 30)
+    assert self.arb.state == SpeedLimitAssistState.inactive
+    self.frame(31, 25)
+    assert self.arb.state == SpeedLimitAssistState.active
+
+  def test_auto_lower_waits_for_dialing_driver(self):
+    self.auto(45)
+    self.frame(45, 30)
+    self.press(ButtonType.accelCruise, 45, 30)
+    assert self.arb.state not in (SpeedLimitAssistState.active, SpeedLimitAssistState.preActive)
+
+  def test_auto_lower_needs_a_limit_and_a_setpoint(self):
+    self.auto(45)
+    for _ in range(int(ARBITER_GUARD_PERIOD / DT_CTRL) + 2):
+      self.frame(45, 0, has_limit=False)
+    assert self.arb.state == SpeedLimitAssistState.inactive
+    self.v_cruise_kph = 255
+    self.frame(45, 30)
+    assert self.arb.state == SpeedLimitAssistState.preActive

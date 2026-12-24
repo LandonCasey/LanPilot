@@ -197,6 +197,15 @@ sections:
             - type: capability
               field: is_sp_release
               equals: true
+    - key: SpeedLimitAutoLower
+      widget: toggle
+      title: Slow Without Asking
+      description: Assist slows to a lower speed limit without asking, and never goes above the speed you set. It still
+        asks before raising your set speed. Press + or - to cancel until the limit changes.
+      visibility:
+      - type: param
+        key: SpeedLimitMode
+        equals: 3
     - key: SpeedLimitPolicy
       widget: multiple_button
       title: Speed Limit Source
