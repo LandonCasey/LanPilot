@@ -7,6 +7,7 @@ It runs with the car on and Parking Guide on, and looks at pictures only when sl
 """
 import os
 import time
+from dataclasses import replace
 
 import numpy as np
 
@@ -20,10 +21,10 @@ from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.transformations.camera import DEVICE_CAMERAS, view_frame_from_device_frame
 from openpilot.common.transformations.orientation import rot_from_euler
-from openpilot.sunnypilot.lanpilot.parking.board import Status, take_ask, write_status
+from openpilot.sunnypilot.lanpilot.parking.board import Sighting, Status, take_ask, write_status
 from openpilot.sunnypilot.lanpilot.parking.guide import Place
 from openpilot.sunnypilot.lanpilot.parking.pose import Camera, Sight, find_pose, locate_marker
-from openpilot.sunnypilot.lanpilot.parking.spot import Spot, load_spot, save_spot
+from openpilot.sunnypilot.lanpilot.parking.spot import NAMES, Driveway, Markers, Spot, load_driveway, save_driveway
 from openpilot.sunnypilot.lanpilot.parking.tags import find_tags
 
 SERVICES = ["carState", "extrinsicsCalibration", "deviceState", "narrowRoadCameraState", "gpsLocationSP"]
@@ -55,25 +56,47 @@ def average(looks: list[list[Picture]]) -> list[Picture]:
   return result
 
 
-def learn(what: str, sights: list[Sight], spot: Spot | None, size: float, home: tuple[float, float] | None) -> tuple[Spot | None, str]:
-  """A new spot, or the old one with more markers, and how it went."""
-  codes = {code for _, tags in sights for code in tags}
-  if what == "save":
-    pose, known = np.zeros(6), {}
-  else:
-    if spot is None:
-      return None, "no_spot"
-    found = find_pose(sights, spot.markers)
-    if found is None:
-      return None, "lost"
-    pose, known, home = found, spot.markers, spot.home
-    codes -= known.keys()
-  if not codes:
-    return None, "nothing_new" if what == "add" else "no_markers"
-  new = {code: corners for code in codes if (corners := locate_marker(sights, code, size, pose)) is not None}
-  if not new:
-    return None, "unclear"
-  return Spot({**known, **new}, home), "saved"
+def locate_new(sights: list[Sight], known: Markers, size: float, pose: np.ndarray) -> Markers:
+  codes = {code for _, tags in sights for code in tags} - known.keys()
+  return {code: corners for code in codes if (corners := locate_marker(sights, code, size, pose)) is not None}
+
+
+def carry_over(markers: Markers, pose: np.ndarray, to: np.ndarray) -> Markers:
+  """One spot's markers as measured from the other, given the car's pose from both at the same time."""
+  turn, back = rot_from_euler(pose[3:]), rot_from_euler(to[3:])
+  return {code: (corners - pose[:3]) @ turn @ back.T + to[:3] for code, corners in markers.items()}
+
+
+def learn(what: str, sights: list[Sight], driveway: Driveway, size: float, home: tuple[float, float] | None) -> tuple[Driveway | None, str]:
+  """The driveway with what was asked for added, or None, and how it went."""
+  if not any(tags for _, tags in sights):
+    return None, "no_markers"
+  if what in NAMES:
+    markers = locate_new(sights, {}, size, np.zeros(6))
+    # the old stop point was measured from the old spot
+    return (replace(driveway.having(what, Spot(markers)), home=home or driveway.home), "saved") if markers else (None, "unclear")
+
+  if not driveway.spots:
+    return None, "no_spot"
+  found = {name: pose for name, spot in driveway.spots.items() if (pose := find_pose(sights, spot.markers)) is not None}
+  if not found:
+    return None, "lost"
+  before, learned = driveway, 0
+  for name, pose in found.items():
+    spot = driveway.spots[name]
+    # either spot's markers then show the way to both
+    new: Markers = {}
+    for other, other_pose in found.items():
+      if other != name:
+        new |= carry_over(before.spots[other].near, other_pose, pose)
+    new = {code: corners for code, corners in new.items() if code not in spot.markers}
+    new |= locate_new(sights, spot.markers | new, size, pose)
+    learned += len(new)
+    fork = Place(float(pose[0]), float(pose[1]), float(pose[5])) if what == "fork" else spot.fork
+    driveway = driveway.having(name, replace(spot, far={**spot.far, **new}, fork=fork))
+  if what == "fork":
+    return driveway, "saved_fork"
+  return (driveway, "saved") if learned else (None, "nothing_new")
 
 
 class Eyes:
@@ -101,12 +124,11 @@ class Eyes:
 class Parking:
   def __init__(self, size: float):
     self.size = size
-    self.spot = load_spot()
+    self.driveway = load_driveway()
     self.asked: str | None = None
     self.looks: list[list[Picture]] = []
     self.note, self.noted_at = "", 0.0
-    self.pose: np.ndarray | None = None
-    self.pose_at = 0.0
+    self.poses: dict[str, tuple[float, np.ndarray]] = {}  # the last from each spot, and when
 
   @staticmethod
   def cameras(sm) -> dict[str, Camera] | None:
@@ -147,11 +169,10 @@ class Parking:
       return False
     here = self.position(sm, now)
     # with no request, no saved spot means nothing to look for
-    return self.asked is not None or (self.spot is not None and not (here is not None and self.spot.away(*here)))
+    return self.asked is not None or (bool(self.driveway.spots) and not (here is not None and self.driveway.away(*here)))
 
   def update(self, sm, taken: float, pictures: list[Picture], now: float) -> Status:
     cameras = self.cameras(sm)
-    in_view = len({code for _, tags in pictures for code in tags})
     if self.asked is not None:
       if cameras is None:
         self.tell("not_calibrated", now)
@@ -162,29 +183,39 @@ class Parking:
         if len(self.looks) >= LOOKS_TO_SAVE:
           self._learn(self.asked, cameras, self.position(sm, now), now)
 
-    place, tilt = None, (0.0, 0.0, 0.0)
-    if cameras is not None and self.spot is not None:
-      last = self.pose if taken - self.pose_at < FORGET_POSE else None
+    sightings = {}
+    if cameras is not None:
       sights = [(cameras[name], tags) for name, tags in pictures if name in cameras]
-      pose = find_pose(sights, self.spot.markers, last)
-      if pose is None and last is not None:
-        pose = find_pose(sights, self.spot.markers)  # the last one may have been the mistake
+      for name, spot in self.driveway.spots.items():
+        pose = self._find(name, spot, sights, taken)
+        if pose is not None:
+          self.poses[name] = taken, pose
+          x, y, z, roll, pitch, yaw = (float(v) for v in pose)
+          sightings[name] = Sighting(Place(x, y, yaw), (z, roll, pitch))
+    return self.status(taken, sightings)
+
+  def _find(self, name: str, spot: Spot, sights: list[Sight], taken: float) -> np.ndarray | None:
+    # the markers around the spot itself are the exact ones: two of them do without the rest
+    enough = len({code for _, tags in sights for code in tags if code in spot.near}) >= 2
+    markers = spot.near if enough else spot.markers
+    at, last = self.poses.get(name, (0.0, None))
+    if last is not None and taken - at < FORGET_POSE:
+      pose = find_pose(sights, markers, last)
       if pose is not None:
-        self.pose, self.pose_at = pose, taken
-        place = Place(float(pose[0]), float(pose[1]), float(pose[5]))
-        tilt = float(pose[2]), float(pose[3]), float(pose[4])
-    return Status(taken, place, tilt, in_view, len(self.spot.markers) if self.spot else 0, self.note, self.noted_at)
+        return pose
+    return find_pose(sights, markers)  # the last one may have been a mistake
+
+  def status(self, t: float, sightings: dict[str, Sighting] | None = None) -> Status:
+    return Status(t, sightings or {}, {name: len(spot.markers) for name, spot in self.driveway.spots.items()}, self.driveway.forks(),
+                  self.note, self.noted_at)
 
   def _learn(self, what: str, cameras: dict[str, Camera], home: tuple[float, float] | None, now: float) -> None:
     sights = [(cameras[name], tags) for name, tags in average(self.looks) if name in cameras]
-    spot, note = learn(what, sights, self.spot, self.size, home)
-    if spot is not None:
-      save_spot(spot)
-      self.spot, self.pose = spot, None
+    driveway, note = learn(what, sights, self.driveway, self.size, home)
+    if driveway is not None:
+      save_driveway(driveway)
+      self.driveway, self.poses = driveway, {}
     self.tell(note, now)
-
-  def resting(self, now: float) -> Status:
-    return Status(now, saved=len(self.spot.markers) if self.spot else 0, note=self.note, noted_at=self.noted_at)
 
 
 def main():
@@ -207,8 +238,8 @@ def main():
       took = time.monotonic() - start
       time.sleep(max(PERIOD - took, took))  # never more than half a core
     else:
-      write_status(parking.resting(start))
-      time.sleep(IDLE_PERIOD if parking.spot is None or not sm.seen["carState"] or sm["carState"].vEgo > 2 * MAX_SPEED else PERIOD)
+      write_status(parking.status(start))
+      time.sleep(IDLE_PERIOD if not parking.driveway.spots or not sm.seen["carState"] or sm["carState"].vEgo > 2 * MAX_SPEED else PERIOD)
 
 
 if __name__ == "__main__":

@@ -5,22 +5,28 @@ Not cereal messages, because those are logged and uploaded, and where a driveway
 """
 import json
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.lanpilot.parking.guide import Place
 
 ASK_TIMEOUT = 10.0  # s
+ASKS = ("carport", "house", "fork", "add")
+
+
+@dataclass(frozen=True)
+class Sighting:
+  place: Place  # of the comma, from the saved spot
+  tilt: tuple[float, float, float] = (0.0, 0.0, 0.0)  # z, roll and pitch, as in pose.py
 
 
 @dataclass(frozen=True)
 class Status:
   t: float  # s, time.monotonic when the picture was taken
-  place: Place | None = None  # of the comma, from the saved spot
-  tilt: tuple[float, float, float] = (0.0, 0.0, 0.0)  # with it: z, roll and pitch, as in pose.py
-  in_view: int = 0  # markers
-  saved: int = 0  # markers in the saved spot
+  sightings: dict[str, Sighting] = field(default_factory=dict)  # by the spot's name
+  saved: dict[str, int] = field(default_factory=dict)  # markers known for each saved spot
+  forks: dict[str, Place] = field(default_factory=dict)  # the stop point from each spot that knows it
   note: str = ""  # how the last request went: a key of the settings page's messages
   noted_at: float = 0.0
 
@@ -57,19 +63,21 @@ def write_status(status: Status) -> None:
 
 def read_status() -> Status | None:
   data = _read(status_path())
+  if data is None:
+    return None
   try:
-    if data is not None and data["place"] is not None:
-      data["place"] = Place(**data["place"])
-    if data is not None:
-      z, roll, pitch = data["tilt"]
-      data["tilt"] = (z, roll, pitch)
-    return Status(**data) if data is not None else None
-  except (TypeError, KeyError, ValueError):
+    sightings = {}
+    for name, seen in data["sightings"].items():
+      z, roll, pitch = seen["tilt"]
+      sightings[name] = Sighting(Place(**seen["place"]), (z, roll, pitch))
+    forks = {name: Place(**place) for name, place in data["forks"].items()}
+    return Status(data["t"], sightings, data["saved"], forks, data["note"], data["noted_at"])
+  except (TypeError, KeyError, ValueError, AttributeError):
     return None
 
 
 def ask(what: str, now: float) -> None:
-  """what is "save" for this place as the spot, or "add" for more markers to it."""
+  """what is a spot's name to save this place as it, "fork" for the stop point, or "add" for more markers."""
   _write(ask_path(), {"what": what, "t": now})
 
 
@@ -79,4 +87,4 @@ def take_ask(now: float) -> str | None:
     return None
   ask_path().unlink(missing_ok=True)
   what, t = data.get("what"), data.get("t")
-  return what if what in ("save", "add") and isinstance(t, float) and 0 <= now - t < ASK_TIMEOUT else None
+  return what if what in ASKS and isinstance(t, float) and 0 <= now - t < ASK_TIMEOUT else None

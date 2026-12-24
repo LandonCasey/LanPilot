@@ -18,6 +18,10 @@ ARRIVED = 0.10  # m
 TOO_FAR = 0.25  # m past the spot
 CLOSE_TO_WALL = 0.30  # m
 WALLS_FROM = 6.0  # m to go; the walls are only known to be there beside the spot
+PICK_FROM = 6.0  # m before the fork; a signal from turning in off the street must not pick
+STOP_WARNING = 0.3  # m before the fork
+STEP, MAX_STEPS = 0.2, 200  # m of driving tried out, up to 40 m
+END_SIDE, END_ANGLE = 0.30, math.radians(6.0)  # how far off the spot is still in it
 GOOD_SIDE, GOOD_ANGLE = 0.15, math.radians(3.0)
 WHEEL_HOLD = 20.0  # deg of steering wheel not worth mentioning
 WHEEL_HOLD_LINED_UP = 60.0  # the same with the car already lined up, so it does not nag about an inch
@@ -34,6 +38,11 @@ class Place:
     """A point on the car, from the comma."""
     c, s = math.cos(self.yaw), math.sin(self.yaw)
     return self.x + ahead * c - right * s, self.y + ahead * s + right * c
+
+  def seen_from(self, other: "Place") -> "Place":
+    """This place with the other one as the origin."""
+    dx, dy, c, s = self.x - other.x, self.y - other.y, math.cos(other.yaw), math.sin(other.yaw)
+    return Place(dx * c + dy * s, dy * c - dx * s, self.yaw - other.yaw)
 
   def corners(self) -> list[tuple[float, float]]:
     side = WIDTH / 2
@@ -67,6 +76,23 @@ class Walls:
     return min(room, key=lambda r: r[1], default=None)
 
 
+class Picker:
+  """Which spot the driver wants, by the turn signal. Only a signal switched on at the fork counts, and the other way changes it."""
+
+  def __init__(self):
+    self.pick: str | None = None
+    self._was = (False, False)
+
+  def update(self, left: bool, right: bool, listening: bool, house_on_right: bool) -> None:
+    signal, before = (left, right), self._was
+    self._was = signal
+    if listening and signal != before and left != right:  # both at once are the hazard lights
+      self.pick = "house" if right == house_on_right else "carport"
+
+  def reset(self) -> None:
+    self.pick = None
+
+
 class Say(Enum):
   STRAIGHT = 0
   LEFT = 1
@@ -94,12 +120,33 @@ def curvature_to_wheel(curvature: float, steer_ratio: float, wheelbase: float) -
 
 
 def path_curvature(place: Place) -> float:
-  """The arc from the rear axle to a point farther along the spot's center line."""
+  """The arc from the rear axle to a point farther along the spot's center line, as tight as the car can turn at most."""
   _, y = place.at(-REAR_AXLE, 0.0)
-  reach = max(2.0, min(0.6 * -place.x, 5.0))
-  dx, dy = reach, -y
+  dx, dy = max(2.0, min(0.6 * -place.x, 5.0)), -y
   right = -math.sin(place.yaw) * dx + math.cos(place.yaw) * dy
-  return 2 * right / (dx * dx + dy * dy)
+  return min(max(2 * right / (dx * dx + dy * dy), -TIGHTEST), TIGHTEST)
+
+
+def can_reach(place: Place) -> bool:
+  """Whether driving forward this way still ends up in the spot."""
+  for _ in range(MAX_STEPS):
+    if place.x > -ARRIVED:
+      return abs(place.y) < END_SIDE and abs(place.yaw) < END_ANGLE
+    place = place.move(STEP, path_curvature(place))
+  return False
+
+
+class Fork(Enum):
+  """Where the car is at the fork between the spots."""
+  FAR = 0
+  NEAR = 1  # the turn signal picks from here on
+  STOP = 2
+
+
+def at_fork(place: Place, fork: Place) -> tuple[Fork, float]:
+  """And the meters to the stop point, along the way the car faced when it was saved."""
+  to_go = -place.seen_from(fork).x
+  return (Fork.STOP if to_go < STOP_WARNING else Fork.NEAR if to_go < PICK_FROM else Fork.FAR), to_go
 
 
 def advise(place: Place, walls: Walls, wheel_deg: float, steer_ratio: float, wheelbase: float) -> Advice:
@@ -117,7 +164,7 @@ def advise(place: Place, walls: Walls, wheel_deg: float, steer_ratio: float, whe
   else:
     curvature = path_curvature(place)
     turn = curvature_to_wheel(curvature, steer_ratio, wheelbase) - wheel_deg  # positive is more to the left
-    if abs(curvature) > TIGHTEST or (to_go < 1.5 and not lined_up and abs(place.y) > 2 * GOOD_SIDE):
+    if not can_reach(place):
       say = Say.TRY_AGAIN
     elif abs(turn) <= (WHEEL_HOLD_LINED_UP if lined_up else WHEEL_HOLD):
       say = Say.STRAIGHT

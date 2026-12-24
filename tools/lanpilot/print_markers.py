@@ -2,8 +2,10 @@
 """
 Makes the parking guide's markers as a PDF for letter paper.
 
-  tools/lanpilot/print_markers.py markers.pdf            one marker per sheet, 6.5 in black squares
-  tools/lanpilot/print_markers.py markers.pdf --large    one marker on four sheets to join, 13 in black squares
+  tools/lanpilot/print_markers.py markers.pdf            eight markers, one per sheet, 6.5 in black squares
+  tools/lanpilot/print_markers.py markers.pdf --large    each on four sheets to join, 13 in black squares
+
+Every marker has its own number. Use each number once: two spots need markers with different numbers.
 """
 import argparse
 from pathlib import Path
@@ -90,7 +92,7 @@ def main():
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("output", type=Path)
   parser.add_argument("--large", action="store_true")
-  parser.add_argument("--count", type=int, default=4, choices=range(1, len(CODES) + 1), metavar=f"1-{len(CODES)}")
+  parser.add_argument("--count", type=int, default=8, choices=range(1, len(CODES) + 1), metavar=f"1-{len(CODES)}")
   args = parser.parse_args()
   make = large_pages if args.large else small_pages
   args.output.write_bytes(make_pdf([page for code in range(args.count) for page in make(code)]))

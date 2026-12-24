@@ -1,6 +1,7 @@
 import json
 import math
 import stat
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,12 +9,15 @@ import pytest
 
 from openpilot.cereal import log
 from openpilot.common.constants import CV
+from openpilot.common.transformations.orientation import rot_from_euler
 from openpilot.sunnypilot.lanpilot.parking import board, spot
 from openpilot.sunnypilot.lanpilot.parking.ground import spot_fill, spot_lines, to_screen, wall_lines
-from openpilot.sunnypilot.lanpilot.parking.guide import LENGTH, NOSE, WIDTH, Place, Say, Walls, advise, curvature_to_wheel, path_curvature, wheel_to_curvature
+from openpilot.sunnypilot.lanpilot.parking.guide import (
+  LENGTH, NOSE, WIDTH, Fork, Picker, Place, Say, Walls, advise, at_fork, can_reach, curvature_to_wheel, path_curvature, wheel_to_curvature,
+)
 from openpilot.sunnypilot.lanpilot.parking.parkingd import LOOKS_TO_SAVE, Parking
 from openpilot.sunnypilot.lanpilot.parking.pose import find_pose, locate_marker
-from openpilot.sunnypilot.lanpilot.parking.spot import Spot, load_spot, save_spot
+from openpilot.sunnypilot.lanpilot.parking.spot import Driveway, Spot, load_driveway, save_driveway
 from openpilot.sunnypilot.lanpilot.parking.tags import _TURNED, CODES, draw_tag, find_tags
 from openpilot.sunnypilot.lanpilot.tests.parking_scene import CONFIG, MARKERS, RPY, SIZE, WIDE, camera, corners_of, render, seen_from
 
@@ -175,39 +179,85 @@ def files(monkeypatch, tmp_path):
   return tmp_path
 
 
-class TestSpot:
+CARPORT = Driveway({"carport": Spot(KNOWN)})
+
+
+class TestDriveway:
   def test_it_is_kept_and_only_the_owner_can_read_it(self, files):
-    assert load_spot() is None
-    save_spot(Spot(KNOWN, (10.0, 20.0)))
-    kept = load_spot()
+    assert load_driveway() == Driveway()
+    save_driveway(Driveway({"carport": Spot({0: KNOWN[0]}, {1: KNOWN[1]}, Place(-9.0, 0.5, 0.1)), "house": Spot({2: KNOWN[2]})}, (10.0, 20.0)))
+    kept = load_driveway()
     assert kept.home == (10.0, 20.0)
-    assert kept.markers[1] == pytest.approx(KNOWN[1], abs=1e-3)
+    assert kept.forks() == {"carport": Place(-9.0, 0.5, 0.1)}
+    assert kept.spots["carport"].markers[1] == pytest.approx(KNOWN[1], abs=1e-3)
+    assert list(kept.spots["house"].near) == [2]
     assert stat.S_IMODE(spot.spot_path().stat().st_mode) == 0o600
 
-  @pytest.mark.parametrize("text", ["", "[]", "{}", '{"markers": {}, "home": null}', '{"markers": {"99": [[0,0,0]]}, "home": null}',
-                                    '{"markers": {"1": [[0,0,1e9],[0,0,0],[0,0,0],[0,0,0]]}, "home": null}', '{"markers": {"1": 3}, "home": [1]}'])
+  @pytest.mark.parametrize("text", [
+    "", "[]", "{}", '{"spots": 3, "home": null}', '{"spots": {}, "home": [1]}', '{"spots": {"house": {"near": {}, "far": {}, "fork": null}}, "home": null}',
+    '{"spots": {"house": {"near": {"99": [[0,0,0]]}, "far": {}, "fork": null}}, "home": null}',
+    '{"spots": {"house": {"near": {"1": [[0,0,1e9],[0,0,0],[0,0,0],[0,0,0]]}, "far": {}, "fork": null}}, "home": null}'])
   def test_a_broken_file_is_no_spot(self, files, text):
     spot.spot_path().parent.mkdir()
     spot.spot_path().write_text(text)
-    assert load_spot() is None
+    assert load_driveway() == Driveway()
 
   def test_asks_are_taken_once_and_do_not_wait(self, files):
-    board.ask("save", 100.0)
-    assert board.take_ask(101.0) == "save"
+    board.ask("fork", 100.0)
+    assert board.take_ask(101.0) == "fork"
     assert board.take_ask(101.0) is None
-    board.ask("save", 100.0)
+    board.ask("house", 100.0)
     assert board.take_ask(200.0) is None
 
   def test_status_round_trip(self, files):
-    status = board.Status(5.0, Place(1.0, 2.0, 3.0), (0.1, 0.2, 0.3), 2, 3, "saved", 4.0)
+    place = Place(1.0, 2.0, 3.0)
+    status = board.Status(5.0, {"house": board.Sighting(place, (0.1, 0.2, 0.3))}, {"house": 3}, {"house": place}, "saved", 4.0)
     board.write_status(status)
     assert board.read_status() == status
-    board.status_path().write_text(json.dumps({"place": 3}))
-    assert board.read_status() is None
+    for broken in ({"sightings": 3}, {}, {"sightings": {"house": {"place": 1, "tilt": [1]}}}):
+      board.status_path().write_text(json.dumps(broken))
+      assert board.read_status() is None
+
+
+class TestFork:
+  def test_how_far_it_is(self):
+    fork = Place(-10.0, 2.0, math.radians(90))
+    assert at_fork(Place(-10.0, -8.0, math.radians(90)), fork) == (Fork.FAR, pytest.approx(10.0))
+    assert at_fork(Place(-10.0, -2.0, math.radians(80)), fork) == (Fork.NEAR, pytest.approx(4.0))
+    assert at_fork(Place(-10.2, 1.8, math.radians(90)), fork)[0] == Fork.STOP
+    assert at_fork(Place(-10.0, 3.0, math.radians(90)), fork)[0] == Fork.STOP
+
+  def test_only_a_signal_switched_on_at_the_fork_picks(self):
+    picker = Picker()
+    picker.update(True, False, False, False)  # turning in off the street
+    picker.update(True, False, True, False)  # and still on at the fork
+    assert picker.pick is None
+    picker.update(False, False, True, False)
+    picker.update(True, True, True, False)  # hazard lights
+    assert picker.pick is None
+    picker.update(False, False, True, False)
+    picker.update(True, False, True, False)
+    assert picker.pick == "house"
+    picker.update(False, False, True, False)
+    assert picker.pick == "house"
+    picker.update(False, True, True, False)
+    assert picker.pick == "carport"
+    picker.reset()
+    assert picker.pick is None
+
+  def test_the_house_can_be_on_the_right(self):
+    picker = Picker()
+    picker.update(False, True, True, True)
+    assert picker.pick == "house"
+
+  @pytest.mark.parametrize("place,reached", [
+    (Place(-10, 0, 0), True), (Place(-10, 5, math.radians(-80)), True), (Place(-4, 4, math.radians(-80)), False), (Place(-2, 1.5, 0), False)])
+  def test_whether_the_turn_can_be_made(self, place, reached):
+    assert can_reach(place) == reached
 
 
 class TestParking:
-  def save(self, what="save", pose=None, sm=None, markers=MARKERS, parking=None):
+  def save(self, what="carport", pose=None, sm=None, markers=MARKERS, parking=None):
     parking = parking or Parking(SIZE)
     parking.request(what, 100.0)
     pose = pose if pose is not None else pose_at(0, 0, 0)
@@ -218,13 +268,13 @@ class TestParking:
 
   def test_park_once_and_be_guided_back_in(self, files):
     parking, status = self.save()
-    assert (status.note, status.saved, status.in_view) == ("saved", 3, 3)
-    assert status.place == Place(pytest.approx(0, abs=0.01), pytest.approx(0, abs=0.01), pytest.approx(0, abs=0.003))
+    assert (status.note, status.saved) == ("saved", {"carport": 3})
+    assert status.sightings["carport"].place == Place(pytest.approx(0, abs=0.01), pytest.approx(0, abs=0.01), pytest.approx(0, abs=0.003))
 
     sm = FakeMaster(speed=1.5)
     parking = Parking(SIZE)  # another day
     for i, (x, y, yaw) in enumerate([(-12, 1.2, -5), (-9, 0.7, -5), (-6, 0.3, -3), (-3, 0.05, -1), (-0.5, 0, 0)]):
-      place = parking.update(sm, 200.0 + 2 * i, look(pose_at(x, y, yaw), seed=i), 200.0 + 2 * i).place
+      place = parking.update(sm, 200.0 + 2 * i, look(pose_at(x, y, yaw), seed=i), 200.0 + 2 * i).sightings["carport"].place
       # closer is what matters, and it gets better on the way
       assert (place.x, place.y) == (pytest.approx(x, abs=0.05 - x * 0.03), pytest.approx(y, abs=0.05 - x * 0.03))
       assert place.yaw == pytest.approx(math.radians(yaw), abs=math.radians(1.5))
@@ -232,23 +282,58 @@ class TestParking:
   def test_a_marker_can_be_added_from_farther_back(self, files):
     parking, _ = self.save(markers={0: MARKERS[0], 1: MARKERS[1]})
     parking, status = self.save("add", pose_at(-3, 0, 0), parking=parking)
-    assert (status.note, status.saved) == ("saved", 3)
-    assert parking.spot.markers[2].mean(axis=0) == pytest.approx(KNOWN[2].mean(axis=0), abs=0.15)
+    assert (status.note, status.saved) == ("saved", {"carport": 3})
+    assert parking.driveway.spots["carport"].far[2].mean(axis=0) == pytest.approx(KNOWN[2].mean(axis=0), abs=0.15)
+    assert self.save("add", pose_at(-3, 0, 0), parking=parking)[1].note == "nothing_new"
+
+  def test_two_spots_and_a_fork(self, files):
+    """The house spot is 4 m to the left of the carport and turned 35 degrees left. Its two markers stand ahead of it."""
+    house = pose_at(-1.0, -4.0, -35)
+    turn = rot_from_euler(house[3:])
+    beside = {}
+    for code, (x, y, z, yaw) in {4: (4.5, -0.8, 0.0, 5.0), 5: (4.8, 0.9, 0.1, -5.0)}.items():
+      beside[code] = (*(turn @ (x, y, z) + house[:3]), yaw - 35.0)
+    everything = MARKERS | beside
+
+    parking, _ = self.save("carport", markers=MARKERS)
+    parking, _ = self.save("house", house, markers=beside, parking=parking)
+    fork = pose_at(-9.0, -1.0, -8)
+    parking, status = self.save("fork", fork, markers=everything, parking=parking)
+    assert status.note == "saved_fork"
+    assert status.forks["carport"] == Place(pytest.approx(-9.0, abs=0.2), pytest.approx(-1.0, abs=0.2), pytest.approx(math.radians(-8), abs=0.03))
+    assert status.forks.keys() == {"carport", "house"}
+
+    # another day, 3 m before the fork, with only the carport's markers in sight
+    parking = Parking(SIZE)
+    status = parking.update(FakeMaster(speed=1.0), 300.0, look(pose_at(-11.8, -0.6, -8), seed=3), 300.0)
+    for name, sighting in status.sightings.items():
+      assert at_fork(sighting.place, status.forks[name])[1] == pytest.approx(2.8, abs=0.4)
+    # what was learned at the fork places the car from the house spot too
+    from_house = status.sightings["house"].place
+    x, y = (rot_from_euler(house[3:]).T @ (pose_at(-11.8, -0.6, -8) - house)[:3])[:2]
+    assert (from_house.x, from_house.y) == (pytest.approx(x, abs=0.5), pytest.approx(y, abs=0.5))
+
+  def test_saving_a_spot_again_forgets_its_fork(self, files):
+    parking, _ = self.save()
+    parking, status = self.save("fork", pose_at(-6, 0, 0), parking=parking)
+    assert status.forks
+    assert not self.save(parking=parking)[1].forks
 
   def test_why_it_could_not_save(self, files):
     assert self.save(markers={})[1].note == "no_markers"
     assert self.save("add")[1].note == "no_spot"
+    assert self.save("fork")[1].note == "no_spot"
     assert self.save(sm=FakeMaster(speed=1.0))[1].note == "moving"
     uncalibrated = FakeMaster()
     uncalibrated["extrinsicsCalibration"].calStatus = log.ExtrinsicsCalibration.Status.uncalibrated
     assert self.save(sm=uncalibrated)[1].note == "not_calibrated"
-    assert load_spot() is None
+    assert load_driveway() == Driveway()
 
   def test_it_only_looks_slowly_and_at_home(self, files):
     home, away = (10.0, 20.0), (10.1, 20.0)
     parking = Parking(SIZE)
     assert not parking.should_look(FakeMaster(1.0), 100.0)  # nothing saved
-    save_spot(Spot(KNOWN, home))
+    save_driveway(replace(CARPORT, home=home))
     parking = Parking(SIZE)
     assert parking.should_look(FakeMaster(1.0, home), 100.0)
     assert parking.should_look(FakeMaster(1.0), 100.0)  # no GPS: the markers decide
