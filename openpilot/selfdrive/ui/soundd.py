@@ -14,6 +14,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.system import micd
 from openpilot.common.hardware import HARDWARE
 
+from openpilot.sunnypilot.lanpilot.chime import Chime
 from openpilot.sunnypilot.selfdrive.ui.quiet_mode import QuietMode
 
 SAMPLE_RATE = 48000
@@ -89,6 +90,7 @@ class Soundd(QuietMode):
     super().__init__()
 
     self.load_sounds()
+    self.chime = Chime(SAMPLE_RATE)
 
     self.current_alert = AudibleAlert.none
     self.current_sound = AudibleAlert.none
@@ -148,7 +150,7 @@ class Soundd(QuietMode):
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
     if status:
       cloudlog.warning(f"soundd stream over/underflow: {status}")
-    data_out[:frames, 0] = self.get_sound_data(frames)
+    data_out[:frames, 0] = self.get_sound_data(frames) + self.chime.get(frames) * self.current_volume
 
   def update_alert(self, new_alert):
     current_alert_played_once = self.current_alert == AudibleAlert.none or self.current_sound_frame >= len(self.loaded_sounds[self.current_sound])
@@ -214,6 +216,7 @@ class Soundd(QuietMode):
             self.current_volume = self.calculate_volume(float(self.spl_filter_weighted.x))
 
         self.get_audible_alert(sm)
+        self.chime.poll(allowed=self.current_alert == AudibleAlert.none and not self.enabled)
 
         if self.current_alert in critical_max_sounds:
           elapsed = time.monotonic() - self.ramp_start_time

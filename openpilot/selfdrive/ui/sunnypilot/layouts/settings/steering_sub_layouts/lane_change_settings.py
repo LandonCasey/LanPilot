@@ -90,6 +90,14 @@ class LaneChangeSettingsLayout(Widget):
       inline=False,
     )
 
+    self._pass_prompt = toggle_item_sp(
+      param="PassPrompt",
+      title=lambda: tr("Ask to Pass"),
+      description=lambda: tr("Asks if you want to pass after 20 seconds behind a slower car, on roads with a limit of 60 mph or more. " +
+                             "Signal left to start the lane change. It can't tell a passing lane from an oncoming one, or see cars " +
+                             "coming up from behind, so always look first. Needs a car with blind spot monitoring."),
+    )
+
     items = [
       self._lane_change_timer,
       self._nudge_under,
@@ -99,6 +107,8 @@ class LaneChangeSettingsLayout(Widget):
       self._road_edge_block,
       LineSeparatorSP(40),
       self._smoothing_level,
+      LineSeparatorSP(40),
+      self._pass_prompt,
     ]
 
     return items

@@ -12,6 +12,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.blendful_zp import TorqueBarZP
 from openpilot.selfdrive.ui.sunnypilot.onroad.developer_ui import DeveloperUiRenderer, DeveloperUiState, get_bottom_dev_ui_offset
 from openpilot.selfdrive.ui.sunnypilot.onroad.confidence_ball import ConfidenceBallTizi
 from openpilot.selfdrive.ui.sunnypilot.onroad.long_indicator import LongIndicatorTizi
+from openpilot.selfdrive.ui.sunnypilot.onroad.pass_prompt import PassPrompt
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_assist_button import SpeedAssistButton
 from openpilot.selfdrive.ui.sunnypilot.onroad.road_name import RoadNameRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.rocket_fuel import RocketFuel
@@ -52,6 +53,7 @@ class HudRendererSP(HudRenderer):
     self._confidence_ball = ConfidenceBallTizi()
     self._satellites = SatelliteIndicator()
     self._turn_prompt = TurnPrompt()
+    self._pass_prompt = PassPrompt()
 
     self.pcm_cruise_speed: bool = True
     self.show_icbm_status: bool = False
@@ -168,6 +170,8 @@ class HudRendererSP(HudRenderer):
     self.turn_signal_controller.render(rect)
     self.circular_alerts_renderer.render(rect)
     self._turn_prompt.render(rect)
+    self._pass_prompt.may_show = self._turn_prompt.coming is None
+    self._pass_prompt.render(rect)
     self.rocket_fuel.render(rect, ui_state.sm)
 
   def user_interacting(self) -> bool:
