@@ -13,6 +13,7 @@ from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.onroad.hud_renderer import COLORS
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.lanpilot.chime import ring
+from openpilot.sunnypilot.lanpilot.family_mode import FamilyState
 from openpilot.sunnypilot.lanpilot.marks import Mark, load_marks, marks_path, next_mark
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -115,6 +116,9 @@ class MarkPrompt(Widget):
       self._marks = load_marks()
 
   def _update_state(self) -> None:
+    if ui_state.family_state != FamilyState.OFF:
+      self.turn = self.stop = None
+      return
     now = time.monotonic()
     self._reload(now)
     sm = ui_state.sm

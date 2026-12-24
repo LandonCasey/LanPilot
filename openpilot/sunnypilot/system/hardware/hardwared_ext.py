@@ -10,6 +10,7 @@ from collections.abc import Callable
 from openpilot.common.params import Params, ParamKeyFlag
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot import jetlink_adapter
+from openpilot.sunnypilot.lanpilot.family_mode import CarOffWatch
 from openpilot.sunnypilot.selfdrive.car.stock_ecu_handback import StockEcuHandBackGate
 
 # the longest a shutdown waits on the accelerator: jetlink's own deadline
@@ -51,6 +52,7 @@ class HardwaredExt:
     self.chestnut_seen = params.get_bool("ChestnutSeen")
     # the EPS firmware page holds the device offroad (EpsFlashPage heartbeat); held from after the hand-back
     self.eps_page_held = False
+    self.car_off = CarOffWatch(params)
 
   @property
   def powering_off(self) -> bool:

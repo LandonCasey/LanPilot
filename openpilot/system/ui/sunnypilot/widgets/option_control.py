@@ -1,6 +1,7 @@
 import raylib_nb as rl
 from collections.abc import Callable
 from openpilot.common.params import Params
+from openpilot.sunnypilot.lanpilot import family_mode
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.sunnypilot.lib.styles import style
@@ -55,12 +56,30 @@ class OptionControlSP(ItemAction):
       value = self.params.get(self.param_key, return_default=True)
       self.current_value = int(float(value) * 100.0) if self.use_float_scaling else int(value)
 
+    self._held = self._family_holds()
+
     # Initialize font and button styles
     self._font = gui_app.font(FontWeight.MEDIUM)
 
     # Layout rectangles for components
     self.minus_btn_rect = rl.Rectangle(0, 0, 0, 0)
     self.plus_btn_rect = rl.Rectangle(0, 0, 0, 0)
+
+  def _family_holds(self) -> bool:
+    return family_mode.holds(self.param_key) or (self.switch is not None and family_mode.holds(self.switch.param))
+
+  @property
+  def enabled(self):
+    return super().enabled and not self._family_holds()
+
+  def _update_state(self):
+    super()._update_state()
+    # the control reads its param once: follow family mode lowering it and putting it back
+    if self._family_holds() != self._held:
+      self._held = not self._held
+      if self.value_map is None and self.switch is None:
+        self.current_value = self._stored_value()
+      self.refresh()
 
   def get_value(self) -> int:
     """Get the current value of the control"""

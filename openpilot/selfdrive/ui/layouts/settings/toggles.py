@@ -11,6 +11,7 @@ from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import Initial
 if gui_app.sunnypilot_ui():
   from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp as toggle_item
   from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp as multiple_button_item
+  from openpilot.selfdrive.ui.sunnypilot.layouts.settings.family_mode import FamilyModeToggle
   from openpilot.selfdrive.ui.sunnypilot.layouts.settings.initial_cruise_speed import InitialCruiseSpeedItemSP as ListItem
   from openpilot.selfdrive.ui.sunnypilot.layouts.settings.initial_cruise_speed import InitialCruiseSpeedControlSP as InitialCruiseSpeedControl
 
@@ -142,7 +143,11 @@ class TogglesLayout(Widget):
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
 
-    self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
+    items = list(self._toggles.values())
+    self._family_mode = FamilyModeToggle() if gui_app.sunnypilot_ui() else None
+    if self._family_mode is not None:
+      items.insert(0, self._family_mode.item)
+    self._scroller = Scroller(items, line_separator=True, spacing=0)
 
     ui_state.add_engaged_transition_callback(self._update_toggles)
 
@@ -157,6 +162,8 @@ class TogglesLayout(Widget):
     super().show_event()
     self._scroller.show_event()
     self._update_toggles()
+    if self._family_mode is not None:
+      self._family_mode.show()
 
   def _update_toggles(self):
     ui_state.update_params()

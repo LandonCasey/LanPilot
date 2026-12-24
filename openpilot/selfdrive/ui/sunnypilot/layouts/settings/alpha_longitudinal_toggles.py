@@ -11,6 +11,7 @@ Developer drops its copy of the alpha switch (DeveloperLayoutSP) so it appears o
 from opendbc.sunnypilot.car.mazda.long_mode import RADAR_MODE_PARAM, RADAR_MODE_TEARDOWN, race_offered, race_verified
 from openpilot.selfdrive.ui.sunnypilot.longitudinal_mode import longitudinal_reachable
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.sunnypilot.lanpilot.family_mode import FamilyState
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, toggle_item_sp
@@ -34,7 +35,8 @@ class AlphaLongitudinalToggles:
       title=lambda: tr("Alpha Longitudinal"),
       description=lambda: tr(ALPHA_LONGITUDINAL_DESCRIPTION),
       callback=self._on_alpha_long,
-      enabled=lambda: not ui_state.engaged)
+      enabled=lambda: not ui_state.engaged and ui_state.family_state == FamilyState.OFF)
+    self._family_mode = False
 
     # Mazda, wherever the race is offered (long_mode.race_offered): radar teardown (the default) or the race, read at
     # the car start; onroad a change cycles onroad after any radar hand-back. Live only with alpha long on.
@@ -69,6 +71,13 @@ class AlphaLongitudinalToggles:
     CP = ui_state.CP
     has_long = CP is not None and ui_state.has_longitudinal_control
     self._alpha_long_toggle.set_visible(CP is not None and CP.alphaLongitudinalAvailable)
+    # family mode sets it aside without changing the setting: show what the car does
+    family = ui_state.family_state != FamilyState.OFF
+    if family:
+      self._alpha_long_toggle.action_item.set_state(has_long)
+    elif self._family_mode:
+      self.refresh()
+    self._family_mode = family
     self._radar_mode.set_visible(CP is not None and race_offered(CP))
     self._set_speed_toggle.set_visible(longitudinal_reachable(ui_state))
     # alpha off: locked, keeping its value

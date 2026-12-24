@@ -1,0 +1,123 @@
+"""
+Family mode: one switch that turns the experimental features off, and puts them back as they were.
+
+Most of them stop at once. Gas and brakes under alpha longitudinal can't be handed back while the car is on: the
+radar was silenced, and when it wakes up mid-drive the car shows a cruise error until it is restarted. So with
+the car on, alpha longitudinal stays as it is, and the next car start leaves the radar alone. Until then family
+mode is not fully on, and read_state says so.
+"""
+import time
+from enum import Enum
+
+from openpilot.cereal import log
+from openpilot.common.params import Params
+from openpilot.common.swaglog import cloudlog
+
+KEY = "FamilyMode"
+SAVED_KEY = "FamilyModeSaved"
+REPLACED_KEY = "FactoryCruiseReplaced"
+
+CAR_OFF_TIME = 1.0  # s without ignition that counts as turning the car off
+
+# The most each setting may be with family mode on. Lower is always left alone.
+LIMITS: dict[str, int | bool] = {
+  "AutoLaneChangeTimer": 0,  # a lane change needs a nudge of the wheel
+  "Blendful": False,  # lane center assist
+  "CustomAccIncrementsEnabled": False,  # it works by pressing the cruise buttons
+  "LaneTurnDesire": False,
+  "ParkingGuide": False,
+  "PassPrompt": False,
+  "SmartCruiseControlMap": False,
+  "SmartCruiseControlVision": False,
+  "SpeedLimitAutoLower": False,
+  "SpeedLimitMode": 1,  # shows the limit, never sets the speed
+}
+
+_holding = False  # in this process, for the settings screens
+
+
+class FamilyState(Enum):
+  OFF = 0
+  READY = 1  # set, and the car is off or still starting
+  ON = 2
+  RESTART = 3  # the factory radar is still silenced
+  CAR_FAULT = 4  # the car itself reports that its cruise is not working
+
+
+def hold_settings(params: Params) -> None:
+  """Bring the settings in line with the switch. Safe to repeat, and to be cut off anywhere: the old values are on
+  file before the first one changes, and stay there until the last one is back."""
+  global _holding
+  saved = params.get(SAVED_KEY)
+  if params.get_bool(KEY):
+    over = {}
+    for key, limit in LIMITS.items():
+      value = params.get(key, return_default=True)
+      if value is not None and value > limit:
+        over[key] = value
+    if over:
+      # one that was turned on meanwhile, by remote or over ssh, waits for family mode to end too
+      params.put(SAVED_KEY, {**(saved or {}), **over}, block=True)
+      for key in over:
+        params.put(key, LIMITS[key], block=True)
+    _holding = True
+    return
+  if saved is not None:
+    for key, value in saved.items():
+      if key in LIMITS:
+        params.put(key, value, block=True)
+    params.remove(SAVED_KEY)
+  _holding = False
+
+
+def holds(key: str | None) -> bool:
+  return _holding and key in LIMITS
+
+
+def alpha_long_allowed(params: Params) -> bool:
+  """Whether a car start may use alpha longitudinal. Its own setting is never touched. A restart of the comma's side
+  alone, with the radar silenced, keeps it: giving it up then is what brings the cruise error."""
+  return params.get_bool("AlphaLongitudinalEnabled") and (not params.get_bool(KEY) or params.get_bool(REPLACED_KEY))
+
+
+def alpha_long_in_use(params: Params, driving: bool) -> bool:
+  """The same for the screen, which must not show it on a drive that began without it."""
+  if driving and not params.get_bool(REPLACED_KEY) and not params.get_bool("OnroadCycleRequested"):
+    return False
+  return alpha_long_allowed(params)
+
+
+def note_session(params: Params, CP) -> None:
+  if CP.openpilotLongitudinalControl and CP.alphaLongitudinalAvailable and not CP.passive:
+    params.put_bool(REPLACED_KEY, True, block=True)
+
+
+def read_state(params: Params, car_heard: bool, car_fault: bool) -> FamilyState:
+  """car_heard: this drive's car messages arrive as they should. Without alpha longitudinal they include the
+  factory radar's own."""
+  if not params.get_bool(KEY):
+    return FamilyState.OFF
+  if params.get_bool(REPLACED_KEY):
+    return FamilyState.RESTART
+  if not car_heard:
+    return FamilyState.READY
+  return FamilyState.CAR_FAULT if car_fault else FamilyState.ON
+
+
+class CarOffWatch:
+  """In hardwared: the car was off, so its radar starts afresh. No word from the panda is not the car being off."""
+
+  def __init__(self, params: Params, now=time.monotonic):
+    self._params = params
+    self._now = now
+    self._off_since: float | None = None
+
+  def update(self, ignition: bool, panda_states) -> None:
+    if ignition or all(ps.pandaType == log.PandaState.PandaType.unknown for ps in panda_states):
+      self._off_since = None
+      return
+    if self._off_since is None:
+      self._off_since = self._now()
+    if self._now() - self._off_since >= CAR_OFF_TIME and self._params.get_bool(REPLACED_KEY):
+      cloudlog.warning("the car was turned off, its radar is its own again")
+      self._params.put_bool(REPLACED_KEY, False, block=True)
