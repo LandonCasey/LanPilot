@@ -15,6 +15,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.long_indicator import LongIndicato
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_assist_button import SpeedAssistButton
 from openpilot.selfdrive.ui.sunnypilot.onroad.road_name import RoadNameRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.rocket_fuel import RocketFuel
+from openpilot.selfdrive.ui.sunnypilot.onroad.satellites import SatelliteIndicator
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_limit import SpeedLimitRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.smart_cruise_control import SmartCruiseControlRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.turn_signal import TurnSignalController
@@ -48,6 +49,7 @@ class HudRendererSP(HudRenderer):
     self._speed_assist_button = SpeedAssistButton(EXP_BUTTON_SIZE)
     self._long_indicator = LongIndicatorTizi()
     self._confidence_ball = ConfidenceBallTizi()
+    self._satellites = SatelliteIndicator()
 
     self.pcm_cruise_speed: bool = True
     self.show_icbm_status: bool = False
@@ -157,6 +159,7 @@ class HudRendererSP(HudRenderer):
     self._torque_bar.render(torque_rect)
 
     self.developer_ui.render(rect)
+    self._satellites.render(rect)
     self.road_name_renderer.render(rect)
     self.speed_limit_renderer.render(rect)
     self.smart_cruise_control_renderer.render(rect)
