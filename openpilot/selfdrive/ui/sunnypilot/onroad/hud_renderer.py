@@ -13,6 +13,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.developer_ui import DeveloperUiRen
 from openpilot.selfdrive.ui.sunnypilot.onroad.confidence_ball import ConfidenceBallTizi
 from openpilot.selfdrive.ui.sunnypilot.onroad.long_indicator import LongIndicatorTizi
 from openpilot.selfdrive.ui.sunnypilot.onroad.mark_prompt import MarkPrompt
+from openpilot.selfdrive.ui.sunnypilot.onroad.parking_guide import ParkingGuide
 from openpilot.selfdrive.ui.sunnypilot.onroad.pass_prompt import PassPrompt
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_assist_button import SpeedAssistButton
 from openpilot.selfdrive.ui.sunnypilot.onroad.road_name import RoadNameRenderer
@@ -54,6 +55,7 @@ class HudRendererSP(HudRenderer):
     self._satellites = SatelliteIndicator()
     self._mark_prompt = MarkPrompt()
     self._pass_prompt = PassPrompt()
+    self._parking_guide = ParkingGuide()
 
     self.pcm_cruise_speed: bool = True
     self.show_icbm_status: bool = False
@@ -172,6 +174,7 @@ class HudRendererSP(HudRenderer):
     self._mark_prompt.render(rect)
     self._pass_prompt.may_show = not self._mark_prompt.showing
     self._pass_prompt.render(rect)
+    self._parking_guide.render(rect)
     self.rocket_fuel.render(rect, ui_state.sm)
 
   def user_interacting(self) -> bool:

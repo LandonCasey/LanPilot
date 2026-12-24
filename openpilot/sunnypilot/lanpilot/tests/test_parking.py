@@ -1,0 +1,227 @@
+import json
+import math
+import stat
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from openpilot.cereal import log
+from openpilot.common.constants import CV
+from openpilot.sunnypilot.lanpilot.parking import board, spot
+from openpilot.sunnypilot.lanpilot.parking.guide import NOSE, Place, Say, Walls, advise, curvature_to_wheel, path_curvature, wheel_to_curvature
+from openpilot.sunnypilot.lanpilot.parking.parkingd import LOOKS_TO_SAVE, Parking
+from openpilot.sunnypilot.lanpilot.parking.pose import find_pose, locate_marker
+from openpilot.sunnypilot.lanpilot.parking.spot import Spot, load_spot, save_spot
+from openpilot.sunnypilot.lanpilot.parking.tags import _TURNED, CODES, draw_tag, find_tags
+from openpilot.sunnypilot.lanpilot.tests.parking_scene import CONFIG, MARKERS, RPY, SIZE, WIDE, camera, corners_of, render, seen_from
+
+ELANTRA = {"steer_ratio": 12.9, "wheelbase": 2.72}
+KNOWN = {code: corners_of(*where) for code, where in MARKERS.items()}
+CAMERAS = ("narrow_road", "wide_road")
+
+
+def pose_at(x, y, yaw_deg, z=0.0, pitch_deg=0.0):
+  return np.array([x, y, z, 0.0, math.radians(pitch_deg), math.radians(yaw_deg)])
+
+
+def look(pose, seed=0, markers=MARKERS):
+  return [(name, find_tags(render(name, pose, markers, seed))) for name in CAMERAS]
+
+
+def exact_sights(pose, noise=0.0, codes=(0, 1, 2)):
+  rng = np.random.default_rng(1)
+  sights = []
+  for name in CAMERAS:
+    cam, tags = camera(name), {}
+    for code in codes:
+      pixels = cam.project(seen_from(pose, KNOWN[code]))
+      if (pixels > 0).all() and (pixels < getattr(CONFIG, name).size).all() and np.ptp(pixels[:, 0]) > 14:
+        tags[code] = pixels + rng.normal(0, noise, (4, 2))
+    sights.append((cam, tags))
+  return sights
+
+
+class TestTags:
+  def test_the_codes_can_not_be_mistaken_for_each_other(self):
+    distance = (_TURNED[:, None, 0] != _TURNED[None].transpose(0, 2, 1, 3).reshape(1, -1, 36)).sum(axis=-1)
+    assert np.sort(distance, axis=None)[len(CODES)] >= 11  # all but each code with itself
+
+  @pytest.mark.parametrize("code,turns", [(0, 0), (5, 1), (7, 2), (11, 3)])
+  def test_a_marker_is_read_whichever_way_it_is_turned(self, code, turns):
+    image = np.full((240, 320), 120, dtype=np.uint8)
+    image[40:140, 60:160] = np.rot90(draw_tag(code, 10), turns)
+    found = find_tags(image)
+    assert list(found) == [code]
+    corners = np.array([(70, 50), (150, 50), (150, 130), (70, 130)]) - 0.5
+    # rot90 turns counterclockwise, which takes the marker's top left to the bottom left
+    assert found[code] == pytest.approx(np.roll(corners, turns, axis=0), abs=0.2)
+
+  @pytest.mark.parametrize("cell", [2, 5, 30, 90])
+  def test_far_and_near(self, cell):
+    image = np.full((1208, 1928), 120, dtype=np.uint8)
+    image[100:100 + 10 * cell, 100:100 + 10 * cell] = draw_tag(4, cell)
+    assert np.ptp(find_tags(image)[4], axis=0) == pytest.approx([8 * cell] * 2, abs=0.5)
+
+  def test_nothing_is_found_in_clutter_or_darkness(self):
+    assert find_tags(render("narrow_road", pose_at(0, 0, 0), markers={})) == {}
+    assert find_tags(np.zeros((1208, 1928), dtype=np.uint8)) == {}
+    assert find_tags(np.random.default_rng(0).integers(0, 255, (1208, 1928), dtype=np.uint8)) == {}
+
+  def test_a_number_seen_twice_is_dropped(self):
+    image = np.full((240, 320), 120, dtype=np.uint8)
+    image[20:120, 20:120] = image[20:120, 180:280] = draw_tag(3, 10)
+    assert find_tags(image) == {}
+
+
+class TestPose:
+  @pytest.mark.parametrize("pose", [pose_at(0, 0, 0), pose_at(-6, 0.8, -7), pose_at(-9, -1.5, 9, z=0.08, pitch_deg=1.5), pose_at(-3, 0.3, 4)])
+  def test_the_car_is_found_from_noisy_corners(self, pose):
+    found = find_pose(exact_sights(pose, noise=0.3), KNOWN)
+    assert found[:2] == pytest.approx(pose[:2], abs=0.12)
+    assert found[5] == pytest.approx(pose[5], abs=math.radians(1.0))
+
+  def test_no_known_marker_means_no_answer(self):
+    assert find_pose(exact_sights(pose_at(-3, 0, 0)), {9: KNOWN[0]}) is None
+    assert find_pose([], KNOWN) is None
+
+  def test_a_moved_marker_is_noticed(self):
+    moved = {**KNOWN, 1: KNOWN[1] + (0.0, 0.5, 0.0)}
+    assert find_pose(exact_sights(pose_at(-1, 0, 0)), moved) is None
+
+  def test_a_marker_is_located_from_the_spot(self):
+    where = locate_marker(exact_sights(pose_at(0, 0, 0), noise=0.05), 2, SIZE, np.zeros(6))
+    assert where == pytest.approx(KNOWN[2], abs=0.05)
+
+
+class TestGuide:
+  def test_steering_signs(self):
+    # openpilot's wheel angle is positive to the left, and curving right is positive here
+    assert wheel_to_curvature(90.0, **ELANTRA) < 0
+    assert curvature_to_wheel(wheel_to_curvature(123.0, **ELANTRA), **ELANTRA) == pytest.approx(123.0)
+    assert Place(0, 0, 0).move(2.0, 0.1).y > 0
+
+  @pytest.mark.parametrize("place,say", [
+    (Place(-8, 0, 0), Say.STRAIGHT), (Place(-8, 1.0, 0), Say.LEFT), (Place(-8, -1.0, 0), Say.RIGHT), (Place(-0.05, 0, 0), Say.STOP),
+    (Place(0.5, 0, 0), Say.BACK_UP), (Place(-1.0, 0.8, 0), Say.TRY_AGAIN), (Place(-3, 3.0, 0), Say.TRY_AGAIN)])
+  def test_what_it_says(self, place, say):
+    assert advise(place, Walls(), 0.0, **ELANTRA).say == say
+
+  @pytest.mark.parametrize("start", [Place(-12, 1.5, 0), Place(-10, -1.0, math.radians(-8)), Place(-8, 0.6, math.radians(5))])
+  def test_following_it_ends_in_the_spot(self, start):
+    place = start
+    while place.x < -0.05:
+      place = place.move(0.05, float(np.clip(path_curvature(place), -0.18, 0.18)))
+    assert abs(place.y) < 0.1
+    assert abs(place.yaw) < math.radians(3)
+
+  def test_walls(self):
+    walls = Walls(left=0.5, front=0.6)
+    assert walls.nearest(Place(0, 0, 0)) == ("left", pytest.approx(0.5))
+    assert advise(Place(-1, 0, 0), walls, 0.0, **ELANTRA).wall is None
+    assert advise(Place(-1, -0.3, 0), walls, 0.0, **ELANTRA).wall == ("left", pytest.approx(0.2))
+    assert advise(Place(-1, -0.5, 0), walls, 0.0, **ELANTRA).say == Say.STOP
+    assert Walls(front=0.4).nearest(Place(0.3, 0, 0)) == ("front", pytest.approx(0.1))
+    # out on the street there is no wall beside the car
+    assert advise(Place(-10, -2.0, 0), walls, 0.0, **ELANTRA).wall is None
+    assert Place(0, 0, 0).corners()[0][0] == pytest.approx(NOSE)
+
+
+class FakeMaster(dict):
+  def __init__(self, speed=0.0, home=None):
+    gps = SimpleNamespace(latitude=home[0], longitude=home[1], hasFix=True) if home else SimpleNamespace(hasFix=False)
+    super().__init__(
+      carState=SimpleNamespace(vEgo=speed, standstill=speed == 0),
+      extrinsicsCalibration=SimpleNamespace(calStatus=log.ExtrinsicsCalibration.Status.calibrated, rpyCalib=RPY.tolist(),
+                                            wideFromDeviceEuler=WIDE.tolist()),
+      deviceState=SimpleNamespace(deviceType="tizi"), narrowRoadCameraState=SimpleNamespace(sensor="ox03c10"), gpsLocationSP=gps)
+    self.seen = dict.fromkeys(self, True)
+    self.recv_time = dict.fromkeys(self, 100.0)
+
+
+@pytest.fixture
+def files(monkeypatch, tmp_path):
+  monkeypatch.setattr(spot, "lanpilot_root", lambda: tmp_path / "lanpilot")
+  monkeypatch.setattr(board.Paths, "shm_path", lambda: str(tmp_path))
+  return tmp_path
+
+
+class TestSpot:
+  def test_it_is_kept_and_only_the_owner_can_read_it(self, files):
+    assert load_spot() is None
+    save_spot(Spot(KNOWN, (10.0, 20.0)))
+    kept = load_spot()
+    assert kept.home == (10.0, 20.0)
+    assert kept.markers[1] == pytest.approx(KNOWN[1], abs=1e-3)
+    assert stat.S_IMODE(spot.spot_path().stat().st_mode) == 0o600
+
+  @pytest.mark.parametrize("text", ["", "[]", "{}", '{"markers": {}, "home": null}', '{"markers": {"99": [[0,0,0]]}, "home": null}',
+                                    '{"markers": {"1": [[0,0,1e9],[0,0,0],[0,0,0],[0,0,0]]}, "home": null}', '{"markers": {"1": 3}, "home": [1]}'])
+  def test_a_broken_file_is_no_spot(self, files, text):
+    spot.spot_path().parent.mkdir()
+    spot.spot_path().write_text(text)
+    assert load_spot() is None
+
+  def test_asks_are_taken_once_and_do_not_wait(self, files):
+    board.ask("save", 100.0)
+    assert board.take_ask(101.0) == "save"
+    assert board.take_ask(101.0) is None
+    board.ask("save", 100.0)
+    assert board.take_ask(200.0) is None
+
+  def test_status_round_trip(self, files):
+    status = board.Status(5.0, Place(1.0, 2.0, 3.0), 2, 3, "saved", 4.0)
+    board.write_status(status)
+    assert board.read_status() == status
+    board.status_path().write_text(json.dumps({"place": 3}))
+    assert board.read_status() is None
+
+
+class TestParking:
+  def save(self, what="save", pose=None, sm=None, markers=MARKERS, parking=None):
+    parking = parking or Parking(SIZE)
+    parking.request(what, 100.0)
+    pose = pose if pose is not None else pose_at(0, 0, 0)
+    pictures = look(pose, markers=markers)
+    for _ in range(LOOKS_TO_SAVE):
+      status = parking.update(sm or FakeMaster(), 100.0, pictures, 100.0)
+    return parking, status
+
+  def test_park_once_and_be_guided_back_in(self, files):
+    parking, status = self.save()
+    assert (status.note, status.saved, status.in_view) == ("saved", 3, 3)
+    assert status.place == Place(pytest.approx(0, abs=0.01), pytest.approx(0, abs=0.01), pytest.approx(0, abs=0.003))
+
+    sm = FakeMaster(speed=1.5)
+    parking = Parking(SIZE)  # another day
+    for i, (x, y, yaw) in enumerate([(-12, 1.2, -5), (-9, 0.7, -5), (-6, 0.3, -3), (-3, 0.05, -1), (-0.5, 0, 0)]):
+      place = parking.update(sm, 200.0 + 2 * i, look(pose_at(x, y, yaw), seed=i), 200.0 + 2 * i).place
+      # closer is what matters, and it gets better on the way
+      assert (place.x, place.y) == (pytest.approx(x, abs=0.05 - x * 0.03), pytest.approx(y, abs=0.05 - x * 0.03))
+      assert place.yaw == pytest.approx(math.radians(yaw), abs=math.radians(1.5))
+
+  def test_a_marker_can_be_added_from_farther_back(self, files):
+    parking, _ = self.save(markers={0: MARKERS[0], 1: MARKERS[1]})
+    parking, status = self.save("add", pose_at(-3, 0, 0), parking=parking)
+    assert (status.note, status.saved) == ("saved", 3)
+    assert parking.spot.markers[2].mean(axis=0) == pytest.approx(KNOWN[2].mean(axis=0), abs=0.15)
+
+  def test_why_it_could_not_save(self, files):
+    assert self.save(markers={})[1].note == "no_markers"
+    assert self.save("add")[1].note == "no_spot"
+    assert self.save(sm=FakeMaster(speed=1.0))[1].note == "moving"
+    uncalibrated = FakeMaster()
+    uncalibrated["extrinsicsCalibration"].calStatus = log.ExtrinsicsCalibration.Status.uncalibrated
+    assert self.save(sm=uncalibrated)[1].note == "not_calibrated"
+    assert load_spot() is None
+
+  def test_it_only_looks_slowly_and_at_home(self, files):
+    home, away = (10.0, 20.0), (10.1, 20.0)
+    parking = Parking(SIZE)
+    assert not parking.should_look(FakeMaster(1.0), 100.0)  # nothing saved
+    save_spot(Spot(KNOWN, home))
+    parking = Parking(SIZE)
+    assert parking.should_look(FakeMaster(1.0, home), 100.0)
+    assert parking.should_look(FakeMaster(1.0), 100.0)  # no GPS: the markers decide
+    assert not parking.should_look(FakeMaster(1.0, away), 100.0)
+    assert not parking.should_look(FakeMaster(15 * CV.MPH_TO_MS, home), 100.0)

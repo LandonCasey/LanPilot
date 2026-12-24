@@ -16,6 +16,7 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.widgets import Widget
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.lane_change_settings import LaneChangeSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.mads_settings import MadsSettingsLayout
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.parking_settings import ParkingSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.torque_settings import TorqueSettingsLayout
 
 
@@ -24,6 +25,7 @@ class PanelType(IntEnum):
   MADS = 1
   LANE_CHANGE = 2
   TORQUE_CONTROL = 3
+  PARKING = 4
 
 
 class SteeringLayout(Widget):
@@ -34,6 +36,7 @@ class SteeringLayout(Widget):
     self._lane_change_settings_layout = LaneChangeSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
     self._mads_settings_layout = MadsSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
     self._torque_control_layout = TorqueSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
+    self._parking_layout = ParkingSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
 
     items = self._initialize_items()
     ui_state.add_offroad_transition_callback(self._refresh_angle_mode)
@@ -61,6 +64,11 @@ class SteeringLayout(Widget):
       button_text=lambda: tr("Customize Lane Change"),
       button_width=800,
       callback=lambda: self._set_current_panel(PanelType.LANE_CHANGE)
+    )
+    self._parking_button = simple_button_item_sp(
+      button_text=lambda: tr("Parking Guide (Experimental)"),
+      button_width=850,
+      callback=lambda: self._set_current_panel(PanelType.PARKING)
     )
     # zoompilot: BlinkerPauseLateralControl is the step below the slowest speed
     self._blinker_control_options = option_item_sp(
@@ -121,6 +129,8 @@ class SteeringLayout(Widget):
       LineSeparatorSP(40),
       self._nnlc_toggle,
       self._angle_mode_toggle,
+      LineSeparatorSP(40),
+      self._parking_button,
     ]
     return items
 
@@ -165,6 +175,8 @@ class SteeringLayout(Widget):
       self._mads_settings_layout.render(rect)
     elif self._current_panel == PanelType.TORQUE_CONTROL:
       self._torque_control_layout.render(rect)
+    elif self._current_panel == PanelType.PARKING:
+      self._parking_layout.render(rect)
     else:
       self._scroller.render(rect)
 

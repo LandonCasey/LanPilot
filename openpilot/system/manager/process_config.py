@@ -79,6 +79,9 @@ def usb_gps(started: bool, params: Params, CP: car.CarParams) -> bool:
   # with a u-blox of its own, the device already publishes gpsLocationExternal
   return started and params.get_bool("UsbGps") and not ublox_available()
 
+def parking_guide(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and params.get_bool("ParkingGuide")
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -208,6 +211,7 @@ procs += [
   PythonProcess("route_recorder", "openpilot.sunnypilot.lanpilot.route_recorder", route_recorder),
   PythonProcess("route_live", "openpilot.sunnypilot.lanpilot.route_live", route_live),
   PythonProcess("route_sync", "openpilot.sunnypilot.lanpilot.route_sync", only_offroad),
+  PythonProcess("parkingd", "openpilot.sunnypilot.lanpilot.parking.parkingd", parking_guide),
 ]
 procs = extend_procs(procs)
 
