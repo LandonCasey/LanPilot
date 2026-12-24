@@ -156,7 +156,7 @@ class SelfdriveD:
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
-    self.ignored_processes = {'mapd', 'route_recorder', 'route_live', *ModelEventsSP.OPTIONAL_PROCESSES}
+    self.ignored_processes = {'mapd', 'route_recorder', 'route_live', 'usb_gps', *ModelEventsSP.OPTIONAL_PROCESSES}
     self.model_events = ModelEventsSP()
 
     # Determine startup event

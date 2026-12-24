@@ -12,6 +12,7 @@ from collections import deque
 import numpy as np
 
 import openpilot.cereal.messaging as messaging
+from openpilot.common.constants import CV
 from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.transformations.orientation import rot_from_euler
@@ -25,6 +26,14 @@ MIN_BEARING_SPEED = 5.0  # m/s
 MAX_BEARING_ACCURACY = 10.0  # deg
 GPS_TIMEOUT = 2.0  # s
 SEED_INTERVAL = 60.0  # s
+USB_SERVICE = 'gpsLocationExternal'
+
+
+def pick_gps_service(sm, own: str, t: float) -> str:
+  """The USB receiver on the Jetson (sunnypilot/lanpilot/usb_gps.py) while it has a fix, else the device's own."""
+  if own != USB_SERVICE and sm.valid[USB_SERVICE] and sm[USB_SERVICE].hasFix and t - sm.logMonoTime[USB_SERVICE] * 1e-9 < GPS_TIMEOUT:
+    return USB_SERVICE
+  return own
 
 
 def wrap(a: float) -> float:
@@ -77,7 +86,8 @@ class GpsFuser:
     self.heading_var += 1e-5 * dt
     self.history.append((t, self.lat, self.lon, self.heading))
 
-  def update_gps(self, t: float, gps, latency: float) -> None:
+  def update_gps(self, t: float, gps, latency: float, distance_behind: float = 0.0) -> None:
+    """distance_behind: m from the receiver forward to the device, whose position this tracks."""
     # qcom reports no horizontal accuracy
     accuracy = gps.horizontalAccuracy if gps.horizontalAccuracy > 0 else math.sqrt(3) * gps.verticalAccuracy
     if not gps.hasFix or not 0 < accuracy < 1500 or gps.speedAccuracy <= 0:
@@ -91,10 +101,16 @@ class GpsFuser:
     bearing_ok = gps.speed > MIN_BEARING_SPEED and 0 < gps.bearingAccuracyDeg < MAX_BEARING_ACCURACY
     pos_r = accuracy ** 2
 
-    innov = self._offset(gps.latitude, gps.longitude, then_lat, then_lon) if self.initialized else (math.inf, math.inf)
+    gps_lat, gps_lon = gps.latitude, gps.longitude
+    gps_heading = then_heading if math.isfinite(then_heading) else bearing
+    if distance_behind and (math.isfinite(then_heading) or bearing_ok):
+      gps_lat += math.degrees(distance_behind * math.cos(gps_heading) / EARTH_RADIUS)
+      gps_lon += math.degrees(distance_behind * math.sin(gps_heading) / (EARTH_RADIUS * math.cos(math.radians(gps_lat))))
+
+    innov = self._offset(gps_lat, gps_lon, then_lat, then_lon) if self.initialized else (math.inf, math.inf)
     dist = math.hypot(*innov)
     if not self.initialized or dist > RESET_DISTANCE or self.rejects >= MAX_REJECTS:
-      self.lat, self.lon = gps.latitude, gps.longitude
+      self.lat, self.lon = gps_lat, gps_lon
       self._move(*moved)
       self.pos_var = pos_r
       self.rejects = 0
@@ -127,9 +143,9 @@ class GpsFuser:
 
 def main():
   params = Params()
-  gps_service = get_gps_location_service(params)
-  latency = GPS_LATENCY[gps_service]
-  sm = messaging.SubMaster(['deviceMotion', 'carState', 'extrinsicsCalibration', gps_service], poll='deviceMotion')
+  own_service = get_gps_location_service(params)
+  usb_distance_behind = params.get("UsbGpsDistance", return_default=True) / CV.METER_TO_FOOT
+  sm = messaging.SubMaster(['deviceMotion', 'carState', 'extrinsicsCalibration', *dict.fromkeys((own_service, USB_SERVICE))], poll='deviceMotion')
   pm = messaging.PubMaster(['gpsLocationSP'])
   fuser = GpsFuser()
   calib_from_device = np.eye(3)
@@ -143,10 +159,11 @@ def main():
     if sm.updated['extrinsicsCalibration'] and len(rpy) == 3:
       calib_from_device = rot_from_euler(rpy).T
 
+    gps_service = pick_gps_service(sm, own_service, t)
     gps = sm[gps_service]
     gps_t = sm.logMonoTime[gps_service] * 1e-9
     if sm.updated[gps_service] and sm.valid[gps_service]:
-      fuser.update_gps(gps_t, gps, latency)
+      fuser.update_gps(gps_t, gps, GPS_LATENCY[gps_service], usb_distance_behind if gps_service != own_service else 0.0)
 
     if sm.valid['deviceMotion']:
       w = sm['deviceMotion'].angularVelocityDevice
