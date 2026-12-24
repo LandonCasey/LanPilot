@@ -23,6 +23,7 @@ CAR_OFF_TIME = 1.0  # s without ignition that counts as turning the car off
 # Held off with family mode on: what LanPilot added and nobody has tested enough. sunnypilot's own features stay as
 # the owner set them.
 HELD_OFF = (
+  "GameController",
   "ParkingGuide",
   "PassPrompt",
   "SpeedLimitAutoLower",

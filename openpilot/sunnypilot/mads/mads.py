@@ -12,6 +12,7 @@ from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.sunnypilot.car.mazda.values import MazdaFlagsSP
 from openpilot.common.params import Params
 from openpilot.selfdrive.selfdrived.events import ET
+from openpilot.sunnypilot.lanpilot import hand_steer
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON
 from openpilot.sunnypilot.mads.state import StateMachine, paused_silent
 
@@ -234,6 +235,10 @@ class ModularAssistiveDrivingSystem:
       # already held at standstill raises no pedalPressed, so engage into paused on the brake level
       if (CS.brakePressed or CS.regenBraking) and self.events_sp.has(EventNameSP.lkasEnable):
         self.events_sp.zp.add(EventNameZP.silentPedalPressed)
+
+    # the game controller lost the steering: all of it goes off, so that lane keeping doesn't take over on its own
+    if self.enabled and self.selfdrive.sm[hand_steer.STATE_SERVICE].state == hand_steer.State.ended:
+      self.events_sp.add(EventNameSP.manualSteeringRequired)
 
     self.update_stock_lkas()
 

@@ -4,6 +4,7 @@ LanPilot 2026-12-24
   * Slow Without Asking: slows for limits, asks before speeding up.
   * Ask to Pass: suggests passing a slower car on fast roads.
   * Parking Guide (experimental, display only).
+  * Game Controller Steering: from the seat, below 4 mph.
   * Jetson GPS Receiver: use a USB GPS on the Jetson.
   * Record Routes: save drives to your map app.
 * Family Mode: turns off alpha longitudinal and LanPilot extras.
