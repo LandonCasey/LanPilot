@@ -294,3 +294,19 @@ class TestRealProcess:
     [path] = list(tmp_path.rglob("*.jsonl"))
     assert not list(tmp_path.rglob("*.part"))
     assert len(read_drive(path)) > 5
+
+
+class TestSpinnerInput:
+  def test_lines_written_together_are_all_seen(self):
+    from openpilot.system.ui.spinner import StdinLines
+    r, w = os.pipe()
+    try:
+      stdin = StdinLines(r)
+      assert stdin.read() == []
+      os.write(w, b"99\n100\n<finish>\nha")
+      assert stdin.read() == ["99", "100", "<finish>"]
+      os.write(w, b"lf\n")
+      assert stdin.read() == ["half"]
+    finally:
+      os.close(r)
+      os.close(w)

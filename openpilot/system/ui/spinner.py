@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
+import os
 import raylib_nb as rl
 import select
 import sys
 
+from openpilot.common.spinner import FINISH
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.text import wrap_text
@@ -48,6 +50,13 @@ class Spinner(Widget):
       self._progress = None
       self._wrapped_lines = wrap_text(text, FONT_SIZE, gui_app.width - MARGIN_H)
 
+  def finish(self) -> None:
+    self._logo.finish()
+
+  @property
+  def finished(self) -> bool:
+    return self._logo.finished
+
   def _render(self, rect: rl.Rectangle):
     if self._wrapped_lines:
       # Calculate total height required for spinner and text
@@ -77,27 +86,36 @@ class Spinner(Widget):
                         FONT_SIZE, 0.0, rl.WHITE)
 
 
-def _read_stdin():
-  """Non-blocking read of available lines from stdin."""
-  lines = []
-  while True:
-    rlist, _, _ = select.select([sys.stdin], [], [], 0.0)
-    if not rlist:
-      break
-    line = sys.stdin.readline().strip()
-    if line == "":
-      break
-    lines.append(line)
-  return lines
+class StdinLines:
+  """Non-blocking read of whole lines. Reads the descriptor itself: select() can't see lines that sys.stdin has buffered."""
+
+  def __init__(self, fd: int):
+    self._fd = fd
+    self._partial = b""
+
+  def read(self) -> list[str]:
+    while select.select([self._fd], [], [], 0.0)[0]:
+      data = os.read(self._fd, 4096)
+      if not data:
+        break
+      self._partial += data
+    *lines, self._partial = self._partial.split(b"\n")
+    return [text for line in lines if (text := line.decode("utf8", "replace").strip())]
 
 
 def main():
   gui_app.init_window("Spinner")
   spinner = Spinner()
+  stdin = StdinLines(sys.stdin.fileno())
   for _ in gui_app.render():
-    text_list = _read_stdin()
+    text_list = stdin.read()
+    if FINISH in text_list:
+      text_list.remove(FINISH)
+      spinner.finish()
     if text_list:
       spinner.set_text(text_list[-1])
+    if spinner.finished:
+      gui_app.request_close()
 
     spinner.render(rl.Rectangle(0, 0, gui_app.width, gui_app.height))
 

@@ -2,6 +2,9 @@ import os
 import subprocess
 from openpilot.common.basedir import BASEDIR
 
+FINISH = "<finish>"  # plays the logo's ending, then the spinner exits by itself
+FINISH_TIMEOUT = 4.0  # s; a slow or broken screen must not hold up the boot
+
 
 class Spinner:
   def __init__(self):
@@ -26,6 +29,16 @@ class Spinner:
 
   def update_progress(self, cur: float, total: float):
     self.update(str(round(100 * cur / total)))
+
+  def finish(self):
+    """Show the logo's ending and wait for it. Safe to call when the spinner never started."""
+    if self.spinner_proc is not None:
+      try:
+        self.update(FINISH)
+        self.spinner_proc.wait(timeout=FINISH_TIMEOUT)
+      except (subprocess.TimeoutExpired, OSError):
+        pass
+    self.close()
 
   def close(self):
     if self.spinner_proc is not None:
