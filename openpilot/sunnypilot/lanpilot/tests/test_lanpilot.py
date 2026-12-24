@@ -72,6 +72,30 @@ class TestRecorder:
     recorder.writer.close()
     assert not (tmp_path / "routes").exists()
 
+  @pytest.mark.parametrize("without_gps, noted", [(1.0, True), (0.7, True), (0.1, False), (0.0, False)])
+  def test_missing_gps_is_noted_once(self, tmp_path, without_gps, noted):
+    rows = simulate()
+    recorder = RouteRecorder(DriveWriter(tmp_path / "routes"))
+    for i, row in enumerate(rows):
+      recorder.update(FakeSM(row, has_fix=i >= without_gps * len(rows)))
+    assert recorder.driven == pytest.approx(drive_log.drive_length(rows), rel=0.05)
+    (tmp_path / "no_gps.json").write_text("{}")  # left by an earlier drive
+    drive_log.note_missing_gps(tmp_path, recorder.driven, recorder.missed)
+    note = drive_log.take_missing_gps(tmp_path)
+    assert (note is not None) == noted
+    assert drive_log.take_missing_gps(tmp_path) is None
+
+  def test_missing_gps_shows_on_the_home_screen(self, tmp_path):
+    from openpilot.common.params import Params
+    params = Params()
+    params.remove("Offroad_RouteNoGps")
+    route_sync.warn_missing_gps(tmp_path)
+    assert params.get("Offroad_RouteNoGps") is None
+    drive_log.note_missing_gps(tmp_path, 32186.9, 16093.5 + 1000)
+    route_sync.warn_missing_gps(tmp_path)
+    assert params.get("Offroad_RouteNoGps")["extra"] == "10.6 of 20.0 miles"
+    params.remove("Offroad_RouteNoGps")
+
   def test_it_only_listens(self):
     source = open(route_recorder.__file__).read()
     assert "PubMaster" not in source and "Params" not in source and "sendcan" not in source
