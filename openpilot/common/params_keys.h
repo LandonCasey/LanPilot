@@ -296,6 +296,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ParkingGapFront", {PERSISTENT, INT, "0"}},  // inches, 0 for no wall; not backed up, like the spot itself
     {"ParkingGapLeft", {PERSISTENT, INT, "0"}},
     {"ParkingGapRight", {PERSISTENT, INT, "0"}},
+    {"ParkingHouseGapFront", {PERSISTENT, INT, "0"}},
+    {"ParkingHouseGapLeft", {PERSISTENT, INT, "0"}},
+    {"ParkingHouseGapRight", {PERSISTENT, INT, "0"}},
+    {"ParkingHouseOnRight", {PERSISTENT, BOOL, "0"}},
     {"ParkingGuide", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PassPrompt", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RoadName", {CLEAR_ON_ONROAD_TRANSITION, STRING}},

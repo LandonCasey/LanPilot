@@ -1,53 +1,96 @@
 """
-The saved parking spot: where each marker is, seen from the parked car. It is private to its owner.
-
-It lives in one file on the comma, and nothing uploads it or writes it to the logs.
+The saved parking spots: where each marker is, seen from the car parked there, and where to stop at the fork between
+them. They are private to their owner: they live in one file on the comma, and nothing uploads it or writes it to the logs.
 """
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 
 from openpilot.sunnypilot.lanpilot.drive_log import distance_m, lanpilot_root
+from openpilot.sunnypilot.lanpilot.parking.guide import Place
 from openpilot.sunnypilot.lanpilot.parking.tags import CODES
 
+NAMES = ("carport", "house")  # straight on at the fork, and beside the house
 HOME_RADIUS = 200.0  # m
 MAX_REACH = 100.0  # m; no marker can be read from farther
+
+Markers = dict[int, np.ndarray]  # number -> corners (4, 3), as in pose.py
 
 
 @dataclass(frozen=True)
 class Spot:
-  markers: dict[int, np.ndarray] = field(default_factory=dict)  # corners (4, 3), as in pose.py
+  near: Markers  # located from the spot itself
+  far: Markers = field(default_factory=dict)  # added from farther back, so less exact
+  fork: Place | None = None  # the comma's place at the stop point, from this spot
+
+  @property
+  def markers(self) -> Markers:
+    return self.far | self.near
+
+
+@dataclass(frozen=True)
+class Driveway:
+  spots: dict[str, Spot] = field(default_factory=dict)
   home: tuple[float, float] | None = None  # latitude and longitude, if GPS had them when it was saved
 
   def away(self, lat: float, lon: float) -> bool:
     return self.home is not None and distance_m(*self.home, lat, lon) > HOME_RADIUS
 
+  def having(self, name: str, spot: Spot) -> "Driveway":
+    return replace(self, spots={**self.spots, name: spot})
+
+  def forks(self) -> dict[str, Place]:
+    return {name: spot.fork for name, spot in self.spots.items() if spot.fork is not None}
+
 
 def spot_path() -> Path:
-  return lanpilot_root() / "parking_spot.json"
+  return lanpilot_root() / "parking_spots.json"
 
 
-def load_spot() -> Spot | None:
+def _read_markers(data) -> Markers:
+  markers = {int(code): np.array(corners, dtype=float) for code, corners in data.items()}
+  for code, corners in markers.items():
+    if code not in range(len(CODES)) or corners.shape != (4, 3) or not (np.abs(corners) < MAX_REACH).all():
+      raise ValueError("not a marker")
+  return markers
+
+
+def _read_spot(data) -> Spot:
+  near = _read_markers(data["near"])
+  if not near:
+    raise ValueError("a spot needs a marker")
+  fork = data["fork"]
+  if fork is not None:
+    x, y, yaw = (float(v) for v in fork)
+    if not max(abs(x), abs(y), abs(yaw)) < MAX_REACH:
+      raise ValueError("not a place")
+    fork = Place(x, y, yaw)
+  return Spot(near, _read_markers(data["far"]), fork)
+
+
+def load_driveway() -> Driveway:
+  """What was saved, or an empty one."""
   try:
     data = json.loads(spot_path().read_text())
-    markers = {int(code): np.array(corners, dtype=float) for code, corners in data["markers"].items()}
     home = data["home"]
     if home is not None:
       home = float(home[0]), float(home[1])
-    if not markers or any(code not in range(len(CODES)) or c.shape != (4, 3) or not (np.abs(c) < MAX_REACH).all()
-                          for code, c in markers.items()):
-      return None
-    return Spot(markers, home)
+    return Driveway({name: _read_spot(data["spots"][name]) for name in NAMES if name in data["spots"]}, home)
   except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-    return None
+    return Driveway()
 
 
-def save_spot(spot: Spot) -> None:
+def save_driveway(driveway: Driveway) -> None:
+  def markers(m: Markers) -> dict:
+    return {str(code): np.round(corners, 4).tolist() for code, corners in m.items()}
+
+  spots = {name: {"near": markers(s.near), "far": markers(s.far), "fork": [s.fork.x, s.fork.y, s.fork.yaw] if s.fork else None}
+           for name, s in driveway.spots.items()}
   path = spot_path()
   path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
   partial = path.with_suffix(".partial")
   partial.touch(mode=0o600)
-  partial.write_text(json.dumps({"markers": {str(code): np.round(c, 4).tolist() for code, c in spot.markers.items()}, "home": spot.home}))
+  partial.write_text(json.dumps({"spots": spots, "home": driveway.home}))
   partial.replace(path)

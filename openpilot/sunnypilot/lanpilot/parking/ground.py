@@ -29,6 +29,11 @@ def spot_lines() -> list[Corners]:
           _strip(tail - LINE, tail, -side - LINE, side + LINE), _strip(NOSE, NOSE + 2 * LINE, -side - LINE, side + LINE)]
 
 
+def fork_line() -> Corners:
+  """Where the front bumper stops, from the stop point."""
+  return _strip(NOSE, NOSE + 3 * LINE, -WIDTH * 0.75, WIDTH * 0.75)
+
+
 def wall_lines(walls: Walls) -> list[Corners]:
   front = NOSE + (walls.front if walls.front is not None else 0.5)
   left = -WIDTH / 2 - (walls.left if walls.left is not None else 0.5)
