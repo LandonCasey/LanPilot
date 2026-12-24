@@ -18,7 +18,7 @@ def switch(params):
     params.put_bool(family_mode.KEY, on, block=True)
     ui_state.update_params()
   yield _switch
-  for key in (*family_mode.LIMITS, "AlphaLongitudinalEnabled", family_mode.REPLACED_KEY):
+  for key in ("AutoLaneChangeTimer", *family_mode.HELD_OFF, "AlphaLongitudinalEnabled", family_mode.REPLACED_KEY):
     params.remove(key)
   _switch(False)
 
@@ -34,9 +34,9 @@ def test_settings_lock_and_follow(params, switch):
     switch(on)
     toggle._update_state()
     timer._update_state()
-    assert toggle.enabled == timer.enabled == (not on)
+    assert toggle.enabled == (not on) and timer.enabled
     assert toggle.get_state() == (not on)
-    assert timer.get_value() == (0 if on else 3)
+    assert timer.get_value() == 3
 
 
 def test_the_switch_on_the_toggles_panel(params, switch, monkeypatch):

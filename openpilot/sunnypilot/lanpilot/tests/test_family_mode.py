@@ -6,21 +6,17 @@ from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.sunnypilot.lanpilot import family_mode
-from openpilot.sunnypilot.lanpilot.family_mode import KEY, LIMITS, REPLACED_KEY, SAVED_KEY, CarOffWatch, FamilyState
-from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.demand import CONSUMERS
-from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeMode
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
+from openpilot.sunnypilot.lanpilot.family_mode import HELD_OFF, KEY, REPLACED_KEY, SAVED_KEY, CarOffWatch, FamilyState
 
 PandaType = log.PandaState.PandaType
 ALPHA = "AlphaLongitudinalEnabled"
-WILD = {key: 5 if key == "AutoLaneChangeTimer" else 3 if key == "SpeedLimitMode" else True for key in LIMITS}
 
 
 @pytest.fixture
 def params():
   with OpenpilotPrefix():
     yield Params()
-    family_mode._holding = False
+    family_mode._held = ()
 
 
 def switch(params, on):
@@ -29,38 +25,53 @@ def switch(params, on):
 
 
 def values(params):
-  return {key: params.get(key, return_default=True) for key in LIMITS}
+  return {key: params.get_bool(key) for key in HELD_OFF}
 
 
-def fill(params, new):
-  for key, value in new.items():
-    params.put(key, value, block=True)
+def fill(params, on):
+  for key in HELD_OFF:
+    params.put_bool(key, on, block=True)
 
 
 class TestSettings:
-  def test_the_limits_are_what_they_say(self):
-    assert LIMITS["AutoLaneChangeTimer"] == AutoLaneChangeMode.NUDGE
-    assert LIMITS["SpeedLimitMode"] == Mode.information
-    # nothing is left that presses the cruise buttons
-    assert {c.key for c in CONSUMERS} <= set(LIMITS)
-
-  def test_everything_goes_off_and_comes_back(self, params):
-    fill(params, WILD)
+  def test_lanpilot_goes_off_and_comes_back(self, params):
+    fill(params, True)
     switch(params, True)
-    assert values(params) == LIMITS
-    assert all(family_mode.holds(key) for key in LIMITS)
+    assert not any(values(params).values())
+    assert all(family_mode.holds(key) for key in HELD_OFF)
     switch(params, False)
-    assert values(params) == WILD
+    assert all(values(params).values())
     assert params.get(SAVED_KEY) is None
-    assert not any(family_mode.holds(key) for key in LIMITS)
+    assert not any(family_mode.holds(key) for key in HELD_OFF)
 
-  def test_what_was_lower_stays_lower(self, params):
-    calm = dict.fromkeys(LIMITS, False) | {"AutoLaneChangeTimer": -1, "SpeedLimitMode": 0}
-    fill(params, calm)
+  def test_what_was_off_stays_off(self, params):
+    fill(params, False)
     switch(params, True)
-    assert values(params) == calm
     switch(params, False)
-    assert values(params) == calm
+    assert not any(values(params).values())
+
+  def test_the_rest_is_not_touched(self, params):
+    own = {"AutoLaneChangeTimer": 1, "SpeedLimitMode": 3, "SmartCruiseControlVision": True, "SmartCruiseControlMap": True,
+           "LaneTurnDesire": True, "RouteRecorder": True, "RouteLive": True}
+    for key, value in own.items():
+      params.put(key, value, block=True)
+    switch(params, True)
+    assert {key: params.get(key) for key in own} == own
+
+  def test_curves_by_map_wait_while_the_jetson_gives_the_position(self, params):
+    params.put_bool("SmartCruiseControlMap", True, block=True)
+    params.put_bool("UsbGps", True, block=True)
+    switch(params, True)
+    assert not params.get_bool("SmartCruiseControlMap") and params.get_bool("UsbGps")
+    params.put_bool("UsbGps", False, block=True)
+    family_mode.hold_settings(params)
+    assert params.get_bool("SmartCruiseControlMap")
+
+  def test_what_the_first_version_held_goes_back(self, params):
+    params.put(SAVED_KEY, {"AutoLaneChangeTimer": 3, "SpeedLimitMode": 3, "PassPrompt": True}, block=True)
+    switch(params, True)
+    assert params.get("AutoLaneChangeTimer") == 3 and params.get("SpeedLimitMode") == 3
+    assert params.get(SAVED_KEY) == {"PassPrompt": True} and not params.get_bool("PassPrompt")
 
   def test_something_turned_on_elsewhere_waits(self, params):
     switch(params, True)
@@ -80,22 +91,22 @@ class TestSettings:
         self.writes = writes
 
       def __getattr__(self, name):
-        if name in ("put", "remove"):
+        if name in ("put", "put_bool", "remove"):
           if self.writes == 0:
             raise PowerLoss
           self.writes -= 1
         return getattr(params, name)
 
-    for writes in range(len(LIMITS) + 1):
-      fill(params, WILD)
+    for writes in range(len(HELD_OFF) + 1):
+      fill(params, True)
       switch(params, not on)
       params.put_bool(KEY, on, block=True)
       with pytest.raises(PowerLoss):
         family_mode.hold_settings(Dying(writes))
       family_mode.hold_settings(params)  # the next start
-      assert values(params) == (LIMITS if on else WILD)
+      assert set(values(params).values()) == {not on}
       switch(params, False)
-      assert values(params) == WILD
+      assert all(values(params).values())
 
 
 class TestAlphaLong:

@@ -1,5 +1,6 @@
 """
-Family mode: one switch that turns the experimental features off, and puts them back as they were.
+Family mode: one switch that turns off alpha longitudinal and what LanPilot added that is not tested enough yet, and
+puts them back as they were.
 
 Most of them stop at once. Gas and brakes under alpha longitudinal can't be handed back while the car is on: the
 radar was silenced, and when it wakes up mid-drive the car shows a cruise error until it is restarted. So with
@@ -19,21 +20,18 @@ REPLACED_KEY = "FactoryCruiseReplaced"
 
 CAR_OFF_TIME = 1.0  # s without ignition that counts as turning the car off
 
-# The most each setting may be with family mode on. Lower is always left alone.
-LIMITS: dict[str, int | bool] = {
-  "AutoLaneChangeTimer": 0,  # a lane change needs a nudge of the wheel
-  "Blendful": False,  # lane center assist
-  "CustomAccIncrementsEnabled": False,  # it works by pressing the cruise buttons
-  "LaneTurnDesire": False,
-  "ParkingGuide": False,
-  "PassPrompt": False,
-  "SmartCruiseControlMap": False,
-  "SmartCruiseControlVision": False,
-  "SpeedLimitAutoLower": False,
-  "SpeedLimitMode": 1,  # shows the limit, never sets the speed
-}
+# Held off with family mode on: what LanPilot added and nobody has tested enough. sunnypilot's own features stay as
+# the owner set them.
+HELD_OFF = (
+  "ParkingGuide",
+  "PassPrompt",
+  "SpeedLimitAutoLower",
+)
+# sunnypilot's own, but with the Jetson's receiver on (usb_gps.py) it would slow the car by that untested position.
+# The receiver itself stays on, for the recorded drives.
+NEEDS_OWN_GPS = "SmartCruiseControlMap"
 
-_holding = False  # in this process, for the settings screens
+_held: tuple[str, ...] = ()  # in this process, for the settings screens
 
 
 class FamilyState(Enum):
@@ -44,34 +42,36 @@ class FamilyState(Enum):
   CAR_FAULT = 4  # the car itself reports that its cruise is not working
 
 
+def to_hold(params: Params) -> tuple[str, ...]:
+  if not params.get_bool(KEY):
+    return ()
+  return (*HELD_OFF, NEEDS_OWN_GPS) if params.get_bool("UsbGps") else HELD_OFF
+
+
 def hold_settings(params: Params) -> None:
   """Bring the settings in line with the switch. Safe to repeat, and to be cut off anywhere: the old values are on
   file before the first one changes, and stay there until the last one is back."""
-  global _holding
-  saved = params.get(SAVED_KEY)
-  if params.get_bool(KEY):
-    over = {}
-    for key, limit in LIMITS.items():
-      value = params.get(key, return_default=True)
-      if value is not None and value > limit:
-        over[key] = value
-    if over:
-      # one that was turned on meanwhile, by remote or over ssh, waits for family mode to end too
-      params.put(SAVED_KEY, {**(saved or {}), **over}, block=True)
-      for key in over:
-        params.put(key, LIMITS[key], block=True)
-    _holding = True
-    return
-  if saved is not None:
-    for key, value in saved.items():
-      if key in LIMITS:
-        params.put(key, value, block=True)
+  global _held
+  saved = params.get(SAVED_KEY) or {}
+  held = to_hold(params)
+  # what is no longer held goes back: all of it with family mode off
+  back = {key: value for key, value in saved.items() if key not in held}
+  for key, value in back.items():
+    params.put(key, value, block=True)
+  # one that was turned on meanwhile, by remote or over ssh, waits for family mode to end too
+  over = {key: True for key in held if params.get_bool(key)}
+  keep = {key: value for key, value in saved.items() if key not in back} | over
+  if keep and keep != saved:
+    params.put(SAVED_KEY, keep, block=True)
+  elif saved and not keep:
     params.remove(SAVED_KEY)
-  _holding = False
+  for key in over:
+    params.put_bool(key, False, block=True)
+  _held = held
 
 
 def holds(key: str | None) -> bool:
-  return _holding and key in LIMITS
+  return key in _held
 
 
 def alpha_long_allowed(params: Params) -> bool:

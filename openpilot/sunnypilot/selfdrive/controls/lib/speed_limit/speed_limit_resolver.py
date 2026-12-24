@@ -13,6 +13,7 @@ from openpilot.common.constants import CV
 from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.sunnypilot.lanpilot import family_mode
 from openpilot.sunnypilot.lanpilot.school_zones import MAX_FIX_AGE, SchoolHours, load_zones
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
@@ -53,6 +54,8 @@ class SpeedLimitResolver:
     self._auto = AutoSource()
     zones = load_zones()
     self._school_hours = {source: SchoolHours(zones) for source in (SpeedLimitSource.car, SpeedLimitSource.map)}
+
+    self._family_mode = self.params.get_bool(family_mode.KEY)
 
     self._gps_location_service = get_gps_location_service(self.params)
     # With the USB receiver on (sunnypilot/lanpilot/usb_gps.py), the map position can come from it alone.
@@ -114,6 +117,7 @@ class SpeedLimitResolver:
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
       self.policy = self.params.get("SpeedLimitPolicy", return_default=True)
       self.is_metric = self.params.get_bool("IsMetric")
+      self._family_mode = self.params.get_bool(family_mode.KEY)
       self.offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
       self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
 
@@ -179,7 +183,7 @@ class SpeedLimitResolver:
         self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
 
   def _drop_school_limits_out_of_hours(self, sm: messaging.SubMaster) -> None:
-    if not self._school_hours[SpeedLimitSource.car].zones:
+    if self._family_mode or not self._school_hours[SpeedLimitSource.car].zones:
       return
     gps = sm[self._gps_location_service]
     fix_age = time.monotonic() - sm.logMonoTime[self._gps_location_service] * 1e-9

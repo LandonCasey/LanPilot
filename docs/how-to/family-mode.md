@@ -5,18 +5,21 @@ disengaged. Not yet tried in a car.
 
 ## What it turns off
 
+Family mode leaves what zoompilot and sunnypilot have, as you set it, and turns off what LanPilot added:
+
 | Feature | With family mode on |
 | --- | --- |
 | Alpha longitudinal | the car's own cruise, with its front radar left alone |
-| Speed Limit: Assist, and Slow Without Asking | the limit is only shown |
-| Slow for Curves, Custom ACC Speed Increments | off, so nothing presses the cruise buttons |
+| Slow Without Asking | off. Speed Limit: Assist works as in zoompilot, and asks |
 | Ask to Pass, Parking Guide | off |
 | Saved turns and stop signs on the screen | hidden, no chime |
-| Lane changes without a nudge | need a nudge |
-| Lane Turn Desires, Lane Center Assist | off |
+| School zones from the map app | not used, so a school limit counts at all hours |
+| Slow for Curves: Map | off only while Jetson GPS Receiver is on, as it would slow by that position |
 
-These settings are locked while it is on, and return to what they were when you turn it off. Steering, the driving
-model, Jetlink, route recording and GPS stay as they are. Features that aren't in this table aren't touched.
+Lane changes without a nudge, Slow for Curves: Vision, steering, the driving model and Jetlink stay on. Drives are
+still recorded and sent, and the Jetson's GPS receiver keeps working for them.
+
+The settings it turns off are locked while it is on, and return to what they were when you turn it off.
 
 ## When the car needs a restart
 
@@ -32,4 +35,4 @@ the dash is still where the car shows a problem with that.
 Turning family mode off during a drive brings everything back except alpha longitudinal, which returns the next time
 the car starts.
 
-The list of settings is `LIMITS` in `openpilot/sunnypilot/lanpilot/family_mode.py`. Add new experimental features there.
+New LanPilot features must respect it: add the setting to `HELD_OFF` in `openpilot/sunnypilot/lanpilot/family_mode.py`.

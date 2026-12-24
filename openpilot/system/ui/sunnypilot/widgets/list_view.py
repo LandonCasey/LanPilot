@@ -155,10 +155,6 @@ class MultipleButtonActionSP(MultipleButtonAction):
     self._anim_x: float | None = None
     self.enabled_buttons: set[int] | None = None
 
-  @property
-  def enabled(self):
-    return super().enabled and not family_mode.holds(self.param_key)
-
   def set_enabled_buttons(self, indices: set[int] | None):
     self.enabled_buttons = indices
 
