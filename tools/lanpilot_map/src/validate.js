@@ -30,6 +30,9 @@ export function cleanDrive(d, id) {
 
 export function cleanMark(m) {
   if (!m || typeof m.name !== "string" || m.name.length > 80) return null;
+  if (m.kind === "stop") {
+    return point(m.at) && number(m.hdg, 0, 360) ? { kind: "stop", name: m.name.trim(), at: m.at, hdg: m.hdg } : null;
+  }
   if (!Number.isInteger(m.speed_mph) || !number(m.speed_mph, 5, 85)) return null;
   const common = { kind: m.kind, name: m.name.trim(), speed_mph: m.speed_mph };
   if (m.kind === "speed") {

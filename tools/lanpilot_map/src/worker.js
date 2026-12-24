@@ -59,10 +59,10 @@ async function driveRoutes(request, db, who, [id, part]) {
 }
 
 async function markRoutes(request, db, who, [id]) {
-  // the comma shows the saved turns on its screen, so it may read those that are on, and nothing else here
+  // the comma shows the saved turns and stop signs on its screen, so it may read those that are on, and nothing else here
   if (who === "device" && id === undefined && request.method === "GET") {
     const { results } = await db.prepare("SELECT mark FROM marks WHERE enabled = 1 ORDER BY created_ms DESC").all();
-    return json(results.map(({ mark }) => ({ enabled: true, ...JSON.parse(mark) })).filter((m) => m.kind === "turn"));
+    return json(results.map(({ mark }) => ({ enabled: true, ...JSON.parse(mark) })).filter((m) => m.kind === "turn" || m.kind === "stop"));
   }
   if (who !== "owner") return fail(403, "Not allowed");
   const { method } = request;

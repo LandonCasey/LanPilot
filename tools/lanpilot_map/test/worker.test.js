@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { after, before, test } from "node:test";
-import { decodeTrack, heading, limitKind, MPH, nearest, pathAlong, runs, speedKind } from "../public/geo.js";
+import { decodeTrack, heading, limitKind, mergeTurns, MPH, nearest, pathAlong, runs, speedKind } from "../public/geo.js";
 import { deviceToken, ownerToken, start, strangerToken, token } from "./harness.js";
 
 const ORIGIN = "https://map.example.com";
@@ -10,6 +10,7 @@ const track = gzipSync(JSON.stringify({ columns: ["lat", "lon"], rows: [[39, -98
 const turn = { t: 5, lat: 39, lon: -98, dir: "right", angle: 90, hdg: 0, v_min: 4, v_approach: 20, signal_m: null };
 const drive = { id: ID, start_ms: 1766550000000, duration_s: 60, distance_m: 1000, car_limit_share: 0.5, map_limit_share: 1, turns: [turn], track };
 const speedMark = { kind: "speed", name: "School", speed_mph: 25, path: [[39, -98], [39.001, -98]], both_ways: false };
+const stopMark = { kind: "stop", name: "", at: [39.0005, -98], hdg: 0 };
 const turnMark = { kind: "turn", name: "Home", speed_mph: 12, at: [39, -98], hdg: 90, dir: "left" };
 
 let mf;
@@ -154,13 +155,28 @@ test("a mark's name and speed can be changed, only by the owner", async () => {
   await call(`/api/marks/${id}`, { method: "DELETE" });
 });
 
-test("the comma reads the turns that are on, and no other marks", async () => {
+test("the comma reads the turns and stop signs that are on, and no other marks", async () => {
   const made = [];
-  for (const body of [turnMark, { ...turnMark, name: "Off" }, speedMark]) made.push(await (await call("/api/marks", { method: "POST", body })).json());
+  for (const body of [turnMark, { ...turnMark, name: "Off" }, speedMark, stopMark]) made.push(await (await call("/api/marks", { method: "POST", body })).json());
   await call(`/api/marks/${made[1].id}`, { method: "PATCH", body: { enabled: false } });
   const seen = await (await call("/api/marks", { as: deviceToken() })).json();
-  assert.deepEqual(seen, [{ enabled: true, ...turnMark }]);
+  assert.deepEqual(seen.sort((a, b) => a.kind.localeCompare(b.kind)), [{ enabled: true, ...stopMark }, { enabled: true, ...turnMark }]);
+  assert.equal(await status("/api/marks", { method: "POST", body: { ...stopMark, at: [100, 0] } }), 400);
   assert.equal(await status("/api/marks", { method: "POST", as: deviceToken(), body: turnMark }), 403);
   assert.equal(await status(`/api/marks/${made[0].id}`, { method: "DELETE", as: deviceToken() }), 403);
   for (const { id } of made) await call(`/api/marks/${id}`, { method: "DELETE" });
+});
+
+test("the same turn in several drives becomes one", () => {
+  const at = (change) => ({ ...turn, ...change });
+  const drives = [
+    { turns: [turn, at({ dir: "left" })] },
+    { turns: [at({ lat: 39.0001, hdg: 358, v_min: 6, signal_m: 40 }), at({ hdg: 90 })] },
+    { turns: [at({ lat: 39.0002, hdg: 4, v_min: 5 }), at({ lat: 39.002 })] },
+  ];
+  const merged = mergeTurns(drives);
+  assert.deepEqual(merged.map((t) => t.passes), [3, 1, 1, 1]);
+  const [usual] = merged;
+  assert.deepEqual([usual.lat, usual.hdg, usual.v_min, usual.signaled, usual.dir], [39.0001, 0, 5, 1, "right"]);
+  assert.deepEqual(mergeTurns([]), []);
 });

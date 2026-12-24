@@ -82,3 +82,41 @@ export function limitKind(row) {
   if (car) return 2;
   return map ? 3 : 4;
 }
+
+const SAME_TURN_METERS = 40;
+const SAME_TURN_DEGREES = 45;
+
+const degreesApart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+
+// The same corner taken the same way.
+export const sameTurn = (a, b, degrees = SAME_TURN_DEGREES) =>
+  a.dir === b.dir && degreesApart(a.hdg, b.hdg) < degrees && distance([a.lat, a.lon], [b.lat, b.lon]) < SAME_TURN_METERS;
+
+function median(values) {
+  const sorted = values.toSorted((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+// Every drive's turns with the repeats joined, most driven first. Each has the usual place and speeds of its passes.
+export function mergeTurns(drives) {
+  const groups = [];
+  for (const drive of drives) {
+    for (const turn of drive.turns) {
+      const known = groups.find((g) => sameTurn(g[0], turn));
+      if (known) known.push(turn);
+      else groups.push([turn]);
+    }
+  }
+  return groups.map((passes) => {
+    const usual = (name) => median(passes.map((t) => t[name]));
+    const signaled = passes.filter((t) => t.signal_m !== null);
+    // headings are averaged as offsets, so that 359 and 1 make 0
+    const offset = median(passes.map((t) => ((t.hdg - passes[0].hdg + 540) % 360) - 180));
+    return {
+      dir: passes[0].dir, passes: passes.length, signaled: signaled.length,
+      lat: usual("lat"), lon: usual("lon"), hdg: (passes[0].hdg + offset + 360) % 360,
+      v_min: usual("v_min"), v_approach: usual("v_approach"),
+    };
+  }).sort((a, b) => b.passes - a.passes);
+}
