@@ -74,11 +74,12 @@ class CruiseArbiter:
     # The card params thread refreshes these outside the real-time path.
     self.enabled = False   # SpeedLimitMode == assist
     self.is_metric = False
-    self.auto_lower = False  # apply limits at or below the driver's set speed without a prompt
+    self.auto_lower = False  # follow lower limits without a prompt, and ask before every higher one
 
     # longitudinalPlanSP updates these at the planning rate.
     self._speed_limit = 0.
     self._speed_limit_prev = 0.
+    self._target_conv_prev = 0
     self._slf = 0.  # speedLimitFinalLast, m/s
     self._has_limit = False
 
@@ -152,6 +153,10 @@ class CruiseArbiter:
 
   @property
   def _limit_changed(self) -> bool:
+    if self.auto_lower:
+      # a sign reading that blanks and comes back is not a new limit: the speed the driver
+      # picked over the old one stands
+      return self._has_limit and self._target_conv() != self._target_conv_prev
     return self._has_limit and self._speed_limit != self._speed_limit_prev
 
   def _set_state(self, state, announce=False):
@@ -161,13 +166,21 @@ class CruiseArbiter:
 
   @property
   def _within_setpoint(self) -> bool:
-    """The limit can apply unasked: it only ever slows the car from the speed the driver set.
-    Compared with the setpoint, not the dash, which ICBM walks down to an active limit."""
+    """The limit can apply unasked: it only ever slows the car. The setpoint follows every limit
+    down (_follow_down), so it is never above the speed the car is held at."""
     if not self.auto_lower or not self._has_limit or self._target_conv() <= 0:
       return False
     if self._v_cruise_kph in (V_CRUISE_UNSET, -1):
       return False
     return self._target_conv() <= round(self._v_cruise_kph * CV.KPH_TO_MS * self._conv)
+
+  def _follow_down(self, v_cruise_kph: float) -> float:
+    """The set speed goes down with an active limit. No faster speed is then left behind it for
+    a declined, ignored or dismissed limit to fall back to: every rise is the driver's answer."""
+    if self.state not in ACTIVE_STATES or not self._within_setpoint or self.target_kph >= v_cruise_kph:
+      return v_cruise_kph
+    self.adopted_this_frame = True
+    return self.target_kph
 
   @property
   def _dialing(self) -> bool:
@@ -180,6 +193,13 @@ class CruiseArbiter:
       return
     self._prompt_deferred = False
     self._enter_prompt()
+
+  def _restart_prompt(self):
+    # a press already on its way was meant for the limit that was showing
+    for press in self._press.values():
+      if press.cls == _PRESS_PROMPT and not press.resolved:
+        press.cls = _PRESS_NORMAL
+    self._request_prompt()
 
   def _enter_prompt(self):
     if self._target_conv() == self._cluster_conv:
@@ -277,6 +297,13 @@ class CruiseArbiter:
         v_cruise_kph = self.target_kph
         self.adopted_this_frame = True
       self._activate(from_prompt=True)
+    elif self.auto_lower and press.frames < LONG_PRESS_FRAMES:
+      # A tap only says no: the set speed stays, and on ICBM cars the servo takes back the
+      # ECU's own step. A hold also asks for slower, below.
+      press.resolved = True
+      self.last_intent = CruiseIntent.decline
+      self.adopted_this_frame = True
+      self._set_state(SessionState.inactive)
     else:
       # A press in the opposite direction declines and resumes normal setpoint handling.
       press.cls = _PRESS_NORMAL
@@ -322,7 +349,7 @@ class CruiseArbiter:
         self._prompt_deferred = False
 
       elif self.state in ACTIVE_STATES:
-        if limit_edge and confirm_needed_for_change(self._cluster_conv, self._target_conv(), self.is_metric):
+        if limit_edge and (self.auto_lower or confirm_needed_for_change(self._cluster_conv, self._target_conv(), self.is_metric)):
           self._request_prompt()
         elif self._prompt_deferred:
           self._prompt_deferred = False  # the limit no longer needs a confirm
@@ -334,8 +361,8 @@ class CruiseArbiter:
       elif self.state == SessionState.preActive:
         # a press resolves the prompt (above); the ICBM servo may walk the dash through the
         # limit for a curve meanwhile, which confirms nothing
-        if limit_edge and self._within_setpoint:
-          self._request_prompt()  # the new limit needs no answer
+        if limit_edge and self.auto_lower:
+          self._restart_prompt()  # a lower limit needs no answer, a higher one a new one
         elif self.pre_active_timer <= 0:
           self._set_state(SessionState.inactive)
 
@@ -361,6 +388,9 @@ class CruiseArbiter:
           else:
             self._set_state(SessionState.inactive)
 
+    if self.auto_lower:
+      v_cruise_kph = self._follow_down(v_cruise_kph)
+
     # Prompts retain the previous cap; active sessions publish the current target.
     if self.state in ACTIVE_STATES:
       self.v_cap = float(self._slf) if self._has_limit else V_CRUISE_UNSET
@@ -368,6 +398,7 @@ class CruiseArbiter:
       self.v_cap = V_CRUISE_UNSET
 
     self._speed_limit_prev = self._speed_limit
+    self._target_conv_prev = self._target_conv()
     self.long_enabled_prev = long_enabled
     return v_cruise_kph
 

@@ -82,6 +82,9 @@ class VCruiseHelperSP:
     # is there; until it arrives the adoption is provisional and a dismiss undoes it
     self.adoption_baseline_kph: float | None = None
     self.adoption_target_kph = 0.
+    # The same for a limit the setpoint followed down (SpeedLimitAutoLower) while the dash is still
+    # on its way there
+    self.lowering_target_kph: float | None = None
 
     # Plan/actuation regime, updated from longitudinalPlanSP + carControlSP each frame
     self.lp_source = LongitudinalPlanSource.cruise
@@ -145,6 +148,7 @@ class VCruiseHelperSP:
     cloudlog.event("icbm activation", active=self.icbm_latch.active)
     self._clear_reconcile()
     self.adoption_baseline_kph = None
+    self.lowering_target_kph = None
     self.get_minimum_set_speed(self.is_metric)
     self.cruise_arbiter.set_icbm_active(self.icbm_latch.active)
 
@@ -256,12 +260,30 @@ class VCruiseHelperSP:
       if not self.cruise_arbiter.op_owns_setpoint and self.v_cruise_kph > v_cruise_prev:
         self.adoption_baseline_kph = v_cruise_prev
         self.adoption_target_kph = self.v_cruise_kph
-    elif self.adoption_baseline_kph is not None:
+      if not self.cruise_arbiter.op_owns_setpoint and self.v_cruise_kph < v_cruise_prev:
+        self.adoption_baseline_kph = None
+        self.lowering_target_kph = self.v_cruise_kph
+      return
+    if self.adoption_baseline_kph is not None:
       self._settle_adoption(CS, enabled)
+    if self.lowering_target_kph is not None:
+      self._settle_lowering(CS, enabled)
 
   def _set_setpoint(self, v_cruise_kph: float) -> None:
     self.v_cruise_kph = float(np.clip(round(v_cruise_kph, 1), self.v_cruise_min, V_CRUISE_MAX))
     self.v_cruise_cluster_kph = self.v_cruise_kph
+
+  def _settle_lowering(self, CS: car.CarState, enabled: bool) -> None:
+    """A + press while the dash is still walking down to a lower limit keeps the speed the dash
+    shows then: the setpoint takes it, and the reconciler follows the ECU's step from there."""
+    dash_kph = CS.cruiseState.speedCluster * CV.MS_TO_KPH
+    conv = 1. if self.is_metric else CV.KPH_TO_MPH
+    if not enabled or round(dash_kph * conv) <= round(self.lowering_target_kph * conv):
+      self.lowering_target_kph = None
+    elif self.cruise_arbiter.last_intent == CruiseIntent.dismiss:
+      if self.enable_button_timers[ButtonType.accelCruise] == 1:
+        self._set_setpoint(dash_kph)
+      self.lowering_target_kph = None
 
   def _settle_adoption(self, CS: car.CarState, enabled: bool) -> None:
     """A dismiss before the dash reached a confirmed limit gives the confirm back: the setpoint

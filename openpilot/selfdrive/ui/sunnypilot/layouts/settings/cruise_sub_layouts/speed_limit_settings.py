@@ -71,8 +71,8 @@ class SpeedLimitSettingsLayout(Widget):
 
     self._auto_lower = toggle_item_sp(
       title=lambda: tr("Slow Without Asking"),
-      description=lambda: tr("Assist slows to a lower speed limit without asking, and never goes above the speed you set. " +
-                             "It still asks before raising your set speed. Press + or - to cancel until the limit changes."),
+      description=lambda: tr("Assist lowers your set speed to a lower speed limit by itself, and asks before every higher one: " +
+                             "cruise up accepts, cruise down keeps your speed. Any other + or - press holds until the limit changes."),
       param="SpeedLimitAutoLower",
     )
     # where only the driver can move the set speed, assist never asks
