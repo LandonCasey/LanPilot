@@ -54,8 +54,14 @@ def get_version(path: str = BASEDIR) -> str:
   return version
 
 
+def get_changelog_path(path: str = BASEDIR) -> str:
+  # LanPilot keeps its own notes in a separate file, so merging zoompilot's CHANGELOG.md never conflicts
+  lanpilot = os.path.join(path, "LANPILOT_CHANGELOG.md")
+  return lanpilot if os.path.isfile(lanpilot) else os.path.join(path, "CHANGELOG.md")
+
+
 def get_release_notes(path: str = BASEDIR) -> str:
-  with open(os.path.join(path, "CHANGELOG.md")) as f:
+  with open(get_changelog_path(path)) as f:
     return f.read().split('\n\n', 1)[0]
 
 
