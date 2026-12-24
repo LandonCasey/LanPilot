@@ -1,0 +1,71 @@
+# LanPilot map
+
+A private web app that shows the drives your comma recorded: where you went, how fast, which turns you took and which speed limits the car and the map reported. You can mark road speeds and turns on it.
+
+**It is record only.** The comma sends finished drives to the app. Nothing comes back: the comma can't read the marks, and nothing here can change how the car drives.
+
+## What you need
+
+- A Cloudflare account (the free plans are enough for one car)
+- [Node.js](https://nodejs.org) 22.19 or newer on your computer
+
+## 1. Put the app on Cloudflare
+
+In this folder:
+
+```sh
+npm install
+npx wrangler login
+npx wrangler d1 create lanpilot-map
+```
+
+Copy `wrangler.example.jsonc` to `wrangler.jsonc`, and paste in the `database_id` that the last command printed. Git ignores `wrangler.jsonc`, so your copy stays off GitHub. Then:
+
+```sh
+npm run deploy
+```
+
+It prints the app's address. Opening it now says "Not signed in". It stays that way until step 2 is done.
+
+## 2. Turn on the sign-in
+
+1. In the Cloudflare dashboard, open **Workers & Pages**, then **lanpilot-map**, then **Settings**, then **Domains & Routes**.
+2. Next to the `workers.dev` address, choose **Enable Cloudflare Access**. Note the two values it shows: the `POLICY_AUD` tag and the `TEAM_DOMAIN` address (`https://<your team>.cloudflareaccess.com`).
+3. Choose **Manage Cloudflare Access** and make sure the policy allows only your own email address.
+4. Give the app both values:
+
+```sh
+npx wrangler secret put POLICY_AUD
+npx wrangler secret put TEAM_DOMAIN
+```
+
+Open the address on your phone and sign in. An empty map means it worked.
+
+## 3. Connect the comma
+
+1. In Cloudflare's Zero Trust dashboard, create a **service token**. Copy its Client ID and Client Secret, because the secret is shown only once.
+2. In the app's Access policies, add a second policy with the action **Service Auth** that includes that token.
+3. On the comma, over SSH:
+
+```sh
+cd /data/openpilot
+python -m openpilot.sunnypilot.lanpilot.setup_map_app
+```
+
+4. On the comma's screen, open **Settings**, then **OSM**, and turn on **Record Routes**.
+
+After a drive, park within reach of an unmetered Wi-Fi network. The drive appears in the app a minute or two after the car is off.
+
+If the comma is ever lost, delete the service token in Cloudflare. That cuts off its access at once.
+
+## What is stored, and where
+
+- **On the comma:** `/data/lanpilot/routes`, up to 300 drives or 200 MB, oldest deleted first. The app's address and token are in `/data/lanpilot/map_app.json`.
+- **On your Cloudflare account:** the drives and your marks, in the `lanpilot-map` database.
+- **OpenStreetMap's tile server** draws the background, so it can see which area you are looking at, but not your drives.
+
+## Try it without Cloudflare
+
+`node test/local.js` runs the app at `http://127.0.0.1:8788` on your computer, with an empty database that is gone when you stop it.
+
+`npm test` runs the tests against Cloudflare's local runtime.

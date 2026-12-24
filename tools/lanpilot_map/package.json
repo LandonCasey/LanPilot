@@ -1,0 +1,12 @@
+{
+  "name": "lanpilot-map",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/worker.test.js",
+    "deploy": "wrangler d1 migrations apply lanpilot-map --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

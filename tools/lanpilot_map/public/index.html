@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4a1d6b">
+<title>LanPilot map</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <img src="icon.png" alt="" width="32" height="32">
+  <h1>LanPilot map</h1>
+  <span class="note">Record only</span>
+</header>
+
+<main>
+  <div id="map"></div>
+
+  <div id="hint" role="status" hidden>
+    <span id="hint-text"></span>
+    <button id="hint-undo" type="button" hidden>Undo</button>
+    <button id="hint-next" type="button" class="primary" hidden>Next</button>
+    <button id="hint-cancel" type="button">Cancel</button>
+  </div>
+</main>
+
+<section id="sheet">
+  <nav role="tablist">
+    <button id="tab-drives" type="button" role="tab" aria-selected="true" aria-controls="drives">Drives</button>
+    <button id="tab-marks" type="button" role="tab" aria-selected="false" aria-controls="marks">Marks</button>
+  </nav>
+
+  <div id="drives" role="tabpanel" aria-labelledby="tab-drives">
+    <div id="legend" hidden>
+      <div class="switch" role="group" aria-label="Color the drive by">
+        <button id="by-speed" type="button" aria-pressed="true">Speed</button>
+        <button id="by-limits" type="button" aria-pressed="false">Speed limits</button>
+      </div>
+      <ul id="legend-items"></ul>
+    </div>
+    <div id="drive-detail" hidden></div>
+    <ul id="drive-list" class="list"></ul>
+    <p id="drives-empty" class="empty" hidden>No drives yet. On the comma, turn on Record Routes in the OSM settings. Drives show up here after you park on Wi-Fi.</p>
+  </div>
+
+  <div id="marks" role="tabpanel" aria-labelledby="tab-marks" hidden>
+    <div class="actions">
+      <button id="add-speed" type="button" class="primary">Mark a speed</button>
+      <button id="add-turn" type="button" class="primary">Mark a turn</button>
+    </div>
+    <p class="quiet">Marks are saved here only. The car does not use them yet.</p>
+    <ul id="mark-list" class="list"></ul>
+    <p id="marks-empty" class="empty" hidden>No marks yet. Open a drive first to mark along the road you drove.</p>
+  </div>
+</section>
+
+<dialog id="mark-dialog" aria-labelledby="mark-title">
+  <form method="dialog" id="mark-form">
+    <h2 id="mark-title" tabindex="-1" autofocus></h2>
+    <label for="mark-name">Name</label>
+    <input id="mark-name" maxlength="80" autocomplete="off">
+    <label for="mark-speed" id="mark-speed-label"></label>
+    <div class="stepper">
+      <button id="slower" type="button" aria-label="5 mph slower">−5</button>
+      <input id="mark-speed" type="number" inputmode="numeric" min="5" max="85" step="1" required>
+      <button id="faster" type="button" aria-label="5 mph faster">+5</button>
+    </div>
+    <div id="turn-side" class="switch" role="group" aria-label="Turn direction">
+      <button id="side-left" type="button" aria-pressed="false">Left</button>
+      <button id="side-right" type="button" aria-pressed="false">Right</button>
+    </div>
+    <label id="both-ways-row" class="check"><input id="both-ways" type="checkbox"> Same limit in the other direction</label>
+    <p id="mark-error" class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button id="mark-cancel" type="button">Cancel</button>
+      <button id="mark-save" type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-text">
+  <form method="dialog">
+    <p id="confirm-text"></p>
+    <div class="actions">
+      <button value="no">Keep</button>
+      <button value="yes" class="danger">Delete</button>
+    </div>
+  </form>
+</dialog>
+
+<p id="toast" role="alert" hidden></p>
+
+<script src="vendor/leaflet.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

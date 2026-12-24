@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { gzipSync } from "node:zlib";
+import { after, before, test } from "node:test";
+import { decodeTrack, heading, limitKind, MPH, nearest, pathAlong, runs, speedKind } from "../public/geo.js";
+import { deviceToken, ownerToken, start, strangerToken, token } from "./harness.js";
+
+const ORIGIN = "https://map.example.com";
+const ID = "1766550000-0a1b2c3d";
+const track = gzipSync(JSON.stringify({ columns: ["lat", "lon"], rows: [[39, -98], [39.001, -98]] })).toString("base64");
+const turn = { t: 5, lat: 39, lon: -98, dir: "right", angle: 90, hdg: 0, v_min: 4, v_approach: 20, signal_m: null };
+const drive = { id: ID, start_ms: 1766550000000, duration_s: 60, distance_m: 1000, car_limit_share: 0.5, map_limit_share: 1, turns: [turn], track };
+const speedMark = { kind: "speed", name: "School", speed_mph: 25, path: [[39, -98], [39.001, -98]], both_ways: false };
+const turnMark = { kind: "turn", name: "Home", speed_mph: 12, at: [39, -98], hdg: 90, dir: "left" };
+
+let mf;
+before(async () => { mf = await start(); });
+after(() => mf.dispose());
+
+function call(path, { method = "GET", as = ownerToken(), body, origin = ORIGIN } = {}) {
+  const headers = {};
+  if (as) headers["Cf-Access-Jwt-Assertion"] = as;
+  if (origin && method !== "GET") headers.Origin = origin;
+  return mf.dispatchFetch(ORIGIN + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+const status = async (...args) => (await call(...args)).status;
+
+test("nobody gets in without a good token, not even to the page", async () => {
+  const bad = {
+    none: null,
+    garbage: "a.b.c",
+    stranger: strangerToken(),
+    expired: token({ email: "a@b.c", exp: 1000 }),
+    "not yet valid": token({ email: "a@b.c", nbf: 1e11 }),
+    "another app": token({ email: "a@b.c", aud: ["other"] }),
+    "another team": token({ email: "a@b.c", iss: "https://evil.cloudflareaccess.com" }),
+    "no signature": token({ email: "a@b.c" }, { header: { alg: "none" } }),
+    "unknown key": token({ email: "a@b.c" }, { header: { kid: "k2" } }),
+  };
+  for (const [name, as] of Object.entries(bad)) {
+    for (const path of ["/", "/app.js", "/api/drives", "/api/device"]) assert.equal(await status(path, { as }), 403, `${name} ${path}`);
+  }
+});
+
+test("the app stays shut until the sign-in settings are filled in", async () => {
+  const unset = await start({});
+  try {
+    const response = await unset.dispatchFetch(`${ORIGIN}/`, { headers: { "Cf-Access-Jwt-Assertion": ownerToken() } });
+    assert.equal(response.status, 403);
+  } finally {
+    await unset.dispose();
+  }
+});
+
+test("the page is served with its protections", async () => {
+  const response = await call("/");
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /LanPilot map/);
+  assert.match(response.headers.get("Content-Security-Policy"), /script-src 'self';/);
+});
+
+test("the comma can send drives and do nothing else", async () => {
+  const as = deviceToken();
+  assert.equal(await status("/api/device", { as }), 200);
+  assert.equal(await status(`/api/drives/${ID}`, { as, method: "PUT", body: drive, origin: null }), 201);
+  assert.equal(await status(`/api/drives/${ID}`, { as, method: "PUT", body: drive, origin: null }), 201, "sending again is fine");
+  assert.equal(await status("/", { as }), 403);
+  assert.equal(await status("/api/drives", { as }), 403);
+  assert.equal(await status(`/api/drives/${ID}/track`, { as }), 403);
+  assert.equal(await status(`/api/drives/${ID}`, { as, method: "DELETE" }), 403);
+  assert.equal(await status("/api/marks", { as }), 403);
+  assert.equal(await status("/api/marks", { as, method: "POST", body: turnMark }), 403);
+});
+
+test("the owner sees and deletes drives", async () => {
+  await call(`/api/drives/${ID}`, { as: deviceToken(), method: "PUT", body: drive });
+  const list = await (await call("/api/drives")).json();
+  assert.equal(list.length, 1);
+  assert.deepEqual(list[0].turns, [turn]);
+  assert.equal(list[0].track, undefined);
+  const rows = await decodeTrack((await (await call(`/api/drives/${ID}/track`)).json()).track);
+  assert.deepEqual(rows, [{ lat: 39, lon: -98 }, { lat: 39.001, lon: -98 }]);
+  assert.equal(await status(`/api/drives/${ID}`, { method: "PUT", body: drive }), 405, "only the comma sends drives");
+  assert.equal(await status(`/api/drives/${ID}`, { method: "DELETE" }), 200);
+  assert.equal(await status(`/api/drives/${ID}/track`), 404);
+});
+
+test("malformed drives are refused", async () => {
+  const bad = [
+    { ...drive, id: "1766550000-ffffffff" }, { ...drive, distance_m: "1000" }, { ...drive, track: "<script>" }, { ...drive, track: "A".repeat(1_800_001) },
+    { ...drive, turns: [{ ...turn, dir: "<b>" }] }, { ...drive, turns: [null] }, { ...drive, car_limit_share: 2 }, null, "x",
+  ];
+  for (const body of bad) assert.equal(await status(`/api/drives/${ID}`, { as: deviceToken(), method: "PUT", body }), 400);
+  assert.equal(await status("/api/drives/..%2Fx", { as: deviceToken(), method: "PUT", body: drive }), 404);
+});
+
+test("a drive near the size limit is stored", async () => {
+  const body = { ...drive, track: "A".repeat(1_800_000) };
+  assert.equal(await status(`/api/drives/${ID}`, { as: deviceToken(), method: "PUT", body }), 201);
+  assert.equal((await (await call(`/api/drives/${ID}/track`)).json()).track.length, 1_800_000);
+  await call(`/api/drives/${ID}`, { method: "DELETE" });
+});
+
+test("marks are saved, switched off and deleted", async () => {
+  for (const body of [speedMark, turnMark]) {
+    const saved = await (await call("/api/marks", { method: "POST", body })).json();
+    assert.equal(saved.enabled, true);
+    assert.equal(await status(`/api/marks/${saved.id}`, { method: "PATCH", body: { enabled: false } }), 200);
+    const { created_ms, id, ...rest } = (await (await call("/api/marks")).json()).find((m) => m.id === saved.id);
+    assert.deepEqual(rest, { ...body, enabled: false });
+    assert.equal(await status(`/api/marks/${id}`, { method: "DELETE" }), 200);
+  }
+  assert.deepEqual(await (await call("/api/marks")).json(), []);
+  assert.equal(await status("/api/marks/nope", { method: "PATCH", body: { enabled: true } }), 404);
+});
+
+test("malformed marks are refused", async () => {
+  const bad = [
+    { ...speedMark, speed_mph: 200 }, { ...speedMark, speed_mph: 25.5 }, { ...speedMark, path: [[39, -98]] }, { ...speedMark, path: [[39, -98], [99, 0]] },
+    { ...turnMark, dir: "up" }, { ...turnMark, name: "x".repeat(81) }, { ...turnMark, kind: "other" }, [], null,
+  ];
+  for (const body of bad) assert.equal(await status("/api/marks", { method: "POST", body }), 400);
+});
+
+test("another site can't change things through a signed-in browser", async () => {
+  for (const origin of [null, "https://evil.example", "null"]) {
+    assert.equal(await status("/api/marks", { method: "POST", body: turnMark, origin }), 403);
+  }
+});
+
+test("map helpers", () => {
+  const rows = [0, 1, 2, 3].map((i) => ({ lat: 39 + i / 1000, lon: -98, v: (i * 20 + 1) * MPH, car: 0, map: 45 * MPH }));
+  assert.equal(nearest(rows, [39.0021, -98]).index, 2);
+  assert.deepEqual(pathAlong(rows, 3, 1), [[39.001, -98], [39.002, -98], [39.003, -98]]);
+  assert.ok(pathAlong(Array(5000).fill(rows[0]), 0, 4999).length <= 1501);
+  assert.equal(Math.round(heading([39, -98], [39, -97.9])), 90);
+  assert.deepEqual(rows.map(speedKind), [0, 1, 2, 4]);
+  const colored = runs(rows, speedKind);
+  assert.deepEqual(colored.map((r) => r.kind), [1, 2, 4]);
+  assert.deepEqual(colored[0].points.at(-1), colored[1].points[0]);
+  const limits = (car, map) => limitKind({ car: car * MPH, map: map * MPH });
+  assert.deepEqual([limits(45, 45), limits(35, 45), limits(35, 0), limits(0, 45), limits(0, 0)], [0, 1, 2, 3, 4]);
+});
