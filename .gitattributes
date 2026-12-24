@@ -28,3 +28,4 @@ openpilot/common/hardware/comma/updater filter=lfs diff=lfs merge=lfs -text
 
 # LanPilot's own binaries, for the same reason
 tools/lanpilot_map/public/icon.png -filter binary
+openpilot/sunnypilot/selfdrive/assets/images/button_home_lanpilot.png -filter binary
