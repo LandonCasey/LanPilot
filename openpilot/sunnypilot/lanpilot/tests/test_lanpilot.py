@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from openpilot.common.realtime import DT_CTRL
-from openpilot.sunnypilot.lanpilot import drive_log, route_live, route_recorder, route_sync
+from openpilot.sunnypilot.lanpilot import drive_log, link_status, route_live, route_recorder, route_sync
 from openpilot.sunnypilot.lanpilot.drive_log import COLUMNS, DriveWriter, drives, finish_drives, prune_drives, read_drive, sent_marker
 from openpilot.sunnypilot.lanpilot.route_recorder import RouteRecorder, worth_keeping
 from openpilot.sunnypilot.lanpilot.route_sync import MapApp, SyncError, check_config, make_upload, sync
@@ -253,6 +253,61 @@ class TestLive:
     class SM(dict):
       seen = {"deviceState": True}
     assert route_sync.connected(SM(deviceState=device_state), allow) == expected
+
+
+class TestLink:
+  @pytest.fixture(autouse=True)
+  def paths(self, monkeypatch, tmp_path):
+    monkeypatch.setattr(link_status, "status_path", lambda: tmp_path / "status.json")
+    monkeypatch.setattr(link_status, "lanpilot_root", lambda: tmp_path)
+    (tmp_path / "map_app.json").touch()
+
+  @staticmethod
+  def status(recording=True, live=True, driving=False, network=True):
+    return link_status.read_status(recording, live, driving, network)
+
+  def test_the_reason_it_is_not_sending_comes_first(self, tmp_path):
+    link_status.write_status(True)
+    assert self.status() == "ONLINE"
+    assert self.status(recording=False) == "OFF"
+    assert self.status(live=False, driving=True) == "PAUSED"
+    assert self.status(network=False) == "OFFLINE"
+    (tmp_path / "map_app.json").unlink()
+    assert self.status() == "NO KEY"
+
+  def test_an_old_or_missing_contact_is_offline(self, monkeypatch):
+    assert self.status() == "OFFLINE"
+    link_status.write_status(True)
+    now = link_status.time.monotonic()
+    monkeypatch.setattr(link_status.time, "monotonic", lambda: now + link_status.ONLINE_FOR + 1)
+    assert self.status() == "OFFLINE"
+
+  def test_an_idle_sender_asks_only_now_and_then(self):
+    link, session = link_status.Link(), FakeSession(200)
+    app = MapApp(CONFIG, session)
+    checks = []
+    app.check = lambda: checks.append(1)
+    for _ in range(5):
+      link.run(app, lambda: 0)
+    assert len(checks) == 1 and self.status() == "ONLINE"
+    assert link.run(app, lambda: 2) == 2
+    assert len(checks) == 1
+
+  def test_a_refused_key_shows_and_clears(self):
+    link = link_status.Link()
+    with pytest.raises(SyncError):
+      link.run(MapApp(CONFIG, FakeSession(302)), lambda: 0)
+    assert self.status() == "ERROR"
+    link.run(MapApp(CONFIG, FakeSession(200)), lambda: 0)
+    assert self.status() == "ONLINE"
+
+  def test_a_file_closed_while_read_is_not_the_apps_fault(self):
+    def closed():
+      raise FileNotFoundError
+    link_status.write_status(True)
+    with pytest.raises(FileNotFoundError):
+      link_status.Link().run(None, closed)
+    assert self.status() == "ONLINE"
 
 
 class TestProcesses:

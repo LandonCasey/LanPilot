@@ -14,6 +14,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.lanpilot.drive_log import MIN_DRIVE_DISTANCE, routes_dir
+from openpilot.sunnypilot.lanpilot.link_status import Link
 from openpilot.sunnypilot.lanpilot.route_sync import MapApp, SyncError, connected, load_config, make_upload
 
 PERIOD = 60  # s
@@ -38,6 +39,7 @@ def main():
   os.nice(19)
   set_core_affinity([0, 1, 2, 3])
   sm = messaging.SubMaster(["deviceState"])
+  link = Link()
   wait = PERIOD
   while True:
     time.sleep(wait)
@@ -47,7 +49,8 @@ def main():
       wait = PERIOD
       continue
     try:
-      send_progress(MapApp(config), routes_dir())
+      app = MapApp(config)
+      link.run(app, lambda app=app: send_progress(app, routes_dir()))
       wait = PERIOD
     except (SyncError, OSError) as e:  # OSError: the recorder closed the drive while it was being read
       cloudlog.warning(f"route_live: {e}")
