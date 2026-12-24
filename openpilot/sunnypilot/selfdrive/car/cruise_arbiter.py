@@ -74,6 +74,7 @@ class CruiseArbiter:
     # The card params thread refreshes these outside the real-time path.
     self.enabled = False   # SpeedLimitMode == assist
     self.is_metric = False
+    self.auto_lower = False  # apply limits at or below the driver's set speed without a prompt
 
     # longitudinalPlanSP updates these at the planning rate.
     self._speed_limit = 0.
@@ -85,6 +86,7 @@ class CruiseArbiter:
     self.long_engaged_timer = 0
     self.pre_active_timer = 0
     self._driver_dismissed = False
+    self._v_cruise_kph = V_CRUISE_UNSET  # the driver's set speed this frame
     self._cluster_conv = 0
     self._cluster_conv_prev = 0
     self._driver_dial_timer = 0  # frames since a wheel press edge: a cluster match is the driver's
@@ -113,6 +115,7 @@ class CruiseArbiter:
     # read even while the plannerd machine owns the session: ICBM can hand it back here
     self.enabled = params.get("SpeedLimitMode", return_default=True) == Mode.assist
     self.is_metric = params.get_bool("IsMetric")
+    self.auto_lower = params.get_bool("SpeedLimitAutoLower")
 
   def update_limit(self, LP_SP):
     if not self.applicable:
@@ -157,6 +160,16 @@ class CruiseArbiter:
       self.announce_counter += 1
 
   @property
+  def _within_setpoint(self) -> bool:
+    """The limit can apply unasked: it only ever slows the car from the speed the driver set.
+    Compared with the setpoint, not the dash, which ICBM walks down to an active limit."""
+    if not self.auto_lower or not self._has_limit or self._target_conv() <= 0:
+      return False
+    if self._v_cruise_kph in (V_CRUISE_UNSET, -1):
+      return False
+    return self._target_conv() <= round(self._v_cruise_kph * CV.KPH_TO_MS * self._conv)
+
+  @property
   def _dialing(self) -> bool:
     return self._driver_dial_timer > 0 or any(not p.released for p in self._press.values())
 
@@ -171,6 +184,9 @@ class CruiseArbiter:
   def _enter_prompt(self):
     if self._target_conv() == self._cluster_conv:
       self._activate(from_prompt=False)  # the dash already shows the limit: nothing to confirm
+      return
+    if self._within_setpoint:
+      self._activate(from_prompt=False)
       return
     # Preserve an active session's cap while prompting. From idle, leave the cap unset to
     # avoid round-trip error that would incorrectly classify cruise as a limiter.
@@ -292,6 +308,7 @@ class CruiseArbiter:
     self.last_intent = CruiseIntent.none
 
     v_cruise_kph = self._classify_presses(CS, v_cruise_kph)
+    self._v_cruise_kph = v_cruise_kph
 
     self.long_engaged_timer = max(0, self.long_engaged_timer - 1)
     self.pre_active_timer = max(0, self.pre_active_timer - 1)
@@ -317,7 +334,9 @@ class CruiseArbiter:
       elif self.state == SessionState.preActive:
         # a press resolves the prompt (above); the ICBM servo may walk the dash through the
         # limit for a curve meanwhile, which confirms nothing
-        if self.pre_active_timer <= 0:
+        if limit_edge and self._within_setpoint:
+          self._request_prompt()  # the new limit needs no answer
+        elif self.pre_active_timer <= 0:
           self._set_state(SessionState.inactive)
 
       elif self.state == SessionState.inactive:
