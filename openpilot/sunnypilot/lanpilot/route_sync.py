@@ -17,10 +17,11 @@ import requests
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
+from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.lanpilot.drive_log import COLUMNS, drive_length, drives, finish_drives, lanpilot_root, prune_drives, \
-  read_drive, routes_dir, sent_marker
+  read_drive, routes_dir, sent_marker, take_missing_gps
 from openpilot.sunnypilot.lanpilot.turns import find_turns
 
 PERIOD = 60  # s
@@ -137,12 +138,24 @@ def sync(app: MapApp, directory: Path) -> int:
   return sent
 
 
+def warn_missing_gps(root: Path) -> None:
+  """Say on the home screen that the last drive was not recorded, instead of leaving an empty map."""
+  # imported here so route_live, which shares this file, does not carry the alert code while driving
+  from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+
+  note = take_missing_gps(root)
+  if note is not None:
+    missed, driven = (note[k] * CV.MS_TO_MPH / 3600 for k in ("missed_m", "driven_m"))
+    set_offroad_alert("Offroad_RouteNoGps", True, extra_text=f"{missed:.1f} of {driven:.1f} miles")
+
+
 def main():
   os.nice(10)
   directory = routes_dir()
   params = Params()
   sm = messaging.SubMaster(["deviceState"])
   time.sleep(STOP_GRACE)
+  warn_missing_gps(lanpilot_root())
   if directory.exists():
     finish_drives(directory)
     prune_drives(directory)

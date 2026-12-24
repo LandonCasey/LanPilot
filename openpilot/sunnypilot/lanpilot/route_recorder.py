@@ -10,7 +10,7 @@ import os
 import openpilot.cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper, set_core_affinity
 from openpilot.common.swaglog import cloudlog
-from openpilot.sunnypilot.lanpilot.drive_log import DriveWriter, distance_m, routes_dir
+from openpilot.sunnypilot.lanpilot.drive_log import DriveWriter, distance_m, lanpilot_root, note_missing_gps, routes_dir
 
 SERVICES = ["gpsLocationSP", "carState", "carStateSP", "liveMapDataSP"]
 RATE = 5.0  # Hz
@@ -52,9 +52,25 @@ class RouteRecorder:
     self.writer = writer
     self.start: int | None = None  # logMonoTime of the first row
     self.last: dict | None = None
+    self.driven = 0.  # m, from the car's own speed
+    self.missed = 0.  # m of that without a GPS position
+    self.car_time: int | None = None
+
+  def measure(self, sm, has_position: bool) -> None:
+    if not sm.valid["carState"]:
+      return
+    now = sm.logMonoTime["carState"]
+    if self.car_time is not None:
+      moved = max(sm["carState"].vEgo, 0.) * min(max((now - self.car_time) * 1e-9, 0.), MAX_GAP)
+      self.driven += moved
+      if not has_position:
+        self.missed += moved
+    self.car_time = now
 
   def update(self, sm) -> None:
-    if not (sm.updated["gpsLocationSP"] and sm.valid["gpsLocationSP"] and sm["gpsLocationSP"].hasFix and sm.valid["carState"]):
+    has_position = sm.updated["gpsLocationSP"] and sm.valid["gpsLocationSP"] and sm["gpsLocationSP"].hasFix
+    self.measure(sm, has_position)
+    if not (has_position and sm.valid["carState"]):
       return
     now = sm.logMonoTime["gpsLocationSP"]
     if self.start is None:
@@ -83,6 +99,7 @@ def main():
       rk.keep_time()
   finally:
     recorder.writer.close()
+    note_missing_gps(lanpilot_root(), recorder.driven, recorder.missed)
 
 
 if __name__ == "__main__":

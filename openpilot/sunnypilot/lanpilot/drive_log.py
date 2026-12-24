@@ -16,6 +16,7 @@ from pathlib import Path
 
 from openpilot.common.hardware import PC
 from openpilot.common.hardware.hw import Paths
+from openpilot.common.swaglog import cloudlog
 
 # Units: seconds since the drive's first row, degrees, m/s. sig is "l", "r", "lr" (hazards) or "".
 # set is the cruise set speed while cruise is on; car and map are the limit each source reports. 0 is none.
@@ -23,6 +24,7 @@ COLUMNS = ("t", "lat", "lon", "v", "hdg", "sig", "brake", "set", "car", "map", "
 
 EARTH_RADIUS = 6371008.8
 MIN_DRIVE_DISTANCE = 300.0  # m; anything shorter is parking lot shuffling
+MIN_MISSED_DISTANCE = 1000.0  # m; a normal start drives a little way before the first position
 MAX_DRIVES = 300
 MAX_BYTES = 200 * 1024 * 1024
 FSYNC_PERIOD = 10.0  # s of driving that a power cut can lose
@@ -41,6 +43,33 @@ def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
   north = math.radians(lat2 - lat1) * EARTH_RADIUS
   east = math.radians(lon2 - lon1) * EARTH_RADIUS * math.cos(math.radians((lat1 + lat2) / 2))
   return math.hypot(north, east)
+
+
+def note_missing_gps(root: Path, driven: float, missed: float) -> None:
+  """Leave a note for route_sync if most of the drive that just ended had no GPS, or clear an older one."""
+  note = root / "no_gps.json"
+  try:
+    if missed > MIN_MISSED_DISTANCE and missed > driven / 2:
+      root.mkdir(parents=True, exist_ok=True, mode=0o700)
+      note.write_text(json.dumps({"driven_m": round(driven), "missed_m": round(missed)}))
+    else:
+      note.unlink(missing_ok=True)
+  except OSError:
+    cloudlog.exception("route_recorder: could not note the missing GPS")
+
+
+def take_missing_gps(root: Path) -> dict | None:
+  """The note from the last drive, once."""
+  note = root / "no_gps.json"
+  try:
+    values = json.loads(note.read_text())
+    note.unlink()
+    return {k: float(values[k]) for k in ("driven_m", "missed_m")}
+  except FileNotFoundError:
+    return None
+  except (ValueError, KeyError, TypeError, OSError):
+    note.unlink(missing_ok=True)
+    return None
 
 
 class DriveWriter:
