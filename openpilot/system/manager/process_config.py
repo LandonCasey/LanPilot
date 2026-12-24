@@ -75,6 +75,9 @@ def route_recorder(started: bool, params: Params, CP: car.CarParams) -> bool:
 def route_live(started: bool, params: Params, CP: car.CarParams) -> bool:
   return route_recorder(started, params, CP) and params.get_bool("RouteLive")
 
+def parking_guide(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and params.get_bool("ParkingGuide")
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -201,6 +204,7 @@ procs += [
   PythonProcess("route_recorder", "openpilot.sunnypilot.lanpilot.route_recorder", route_recorder),
   PythonProcess("route_live", "openpilot.sunnypilot.lanpilot.route_live", route_live),
   PythonProcess("route_sync", "openpilot.sunnypilot.lanpilot.route_sync", only_offroad),
+  PythonProcess("parkingd", "openpilot.sunnypilot.lanpilot.parking.parkingd", parking_guide),
 ]
 procs = extend_procs(procs)
 
