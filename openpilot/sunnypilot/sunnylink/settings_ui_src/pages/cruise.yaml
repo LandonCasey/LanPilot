@@ -200,8 +200,8 @@ sections:
     - key: SpeedLimitAutoLower
       widget: toggle
       title: Slow Without Asking
-      description: Assist slows to a lower speed limit without asking, and never goes above the speed you set. It still
-        asks before raising your set speed. Press + or - to cancel until the limit changes.
+      description: Assist lowers your set speed to a lower speed limit by itself, and asks before every higher one. Cruise
+        up accepts, cruise down keeps your speed. Any other + or - press holds until the limit changes.
       visibility:
       - type: param
         key: SpeedLimitMode

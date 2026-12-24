@@ -46,12 +46,22 @@ same frame as the button events and the setpoint writer. It reuses the upstream
 - `active`: a limit change prompts when `confirm_needed_for_change` says so (below the
   confirm speed threshold every change prompts; at or above it a new target above the
   threshold auto-applies and only announces).
-- `SpeedLimitAutoLower` (off by default): a limit at or below the driver's set speed never
-  prompts, from any state; it activates and caps the plan. It is compared with `v_cruise`,
-  not the dash, because ICBM walks the dash down to an active limit and 30 -> 45 under a 60
-  setpoint is still a slowdown from what the driver asked for. A limit above the setpoint
-  still prompts, since confirming it raises the setpoint. A dismiss holds until the next
-  limit change, and nothing applies under a driver who is dialing.
+- `SpeedLimitAutoLower` (off by default): the set speed follows limits down and every rise is
+  asked for, at any speed (`confirm_needed_for_change` is not consulted).
+  - A lower limit activates from any state and is written into `v_cruise` (`_follow_down`), so
+    no faster speed is left behind it: a prompt that is declined or times out, or a dismiss,
+    leaves the car at the speed it was held at. 45 -> 55 prompts even if the driver set 70 first.
+  - In a prompt `+` accepts and a tap of `-` only declines, without a step; on ICBM cars the
+    servo takes back the ECU's own step. Holding `-` declines and lowers the set speed.
+  - A limit change during a prompt starts a new one, and a press already under way does not
+    answer it. A limit back at or under the set speed closes the prompt.
+  - A limit change means a different displayed target, not a source that blanks and returns, so
+    a speed the driver picked over the limit stands until the limit really changes.
+  - On ICBM cars a `+` while the dash is still walking down keeps the dash's speed
+    (`_settle_lowering`).
+- School zones: `lanpilot/school_zones.py` drops a saved zone's school speed from the car and map
+  sources outside its posted hours, in the resolver, before a source is picked. It only removes a
+  limit; without a fix, a valid clock or a saved zone the limit applies as read.
 
 The published surface is `carStateSP.zoompilot.cruiseSession`: `state`, `vCap`, `lastIntent`,
 `announceCounter`. `vCap` is the plan cap in m/s: the session target while active, the

@@ -13,6 +13,7 @@ from openpilot.common.constants import CV
 from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.sunnypilot.lanpilot.school_zones import MAX_FIX_AGE, SchoolHours, load_zones
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.limits import COMMIT_FRAC, OP_LONG_COAST_A, get_planning_limits
@@ -50,6 +51,8 @@ class SpeedLimitResolver:
     self._car_reports = car_shows_limit(CP, CP_SP)
     self._car_hold = CarLimitHold()
     self._auto = AutoSource()
+    zones = load_zones()
+    self._school_hours = {source: SchoolHours(zones) for source in (SpeedLimitSource.car, SpeedLimitSource.map)}
 
     self._gps_location_service = get_gps_location_service(self.params)
     # With the USB receiver on (sunnypilot/lanpilot/usb_gps.py), the map position can come from it alone.
@@ -175,6 +178,15 @@ class SpeedLimitResolver:
         self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
         self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
 
+  def _drop_school_limits_out_of_hours(self, sm: messaging.SubMaster) -> None:
+    if not self._school_hours[SpeedLimitSource.car].zones:
+      return
+    gps = sm[self._gps_location_service]
+    fix_age = time.monotonic() - sm.logMonoTime[self._gps_location_service] * 1e-9
+    position = (gps.latitude, gps.longitude) if gps.hasFix and fix_age < MAX_FIX_AGE else None
+    for source, school_hours in self._school_hours.items():
+      self.limit_solutions[source] = school_hours.filter(self.limit_solutions[source], position, self.v_ego, self.distance_solutions[source])
+
   def _get_source_solution_according_to_policy(self) -> custom.LongitudinalPlanSP.SpeedLimit.Source:
     # Auto (source_auto.py) takes every policy but car-only and map-only, so below runs only for those two
     if is_auto(self.policy, self._car_reports):
@@ -200,6 +212,7 @@ class SpeedLimitResolver:
     """Get limit solutions from each data source"""
     self._get_from_car_state(sm)
     self._get_from_map_data(sm)
+    self._drop_school_limits_out_of_hours(sm)
 
     source = self._get_source_solution_according_to_policy()
     speed_limit = self.limit_solutions[source] if source else 0.
