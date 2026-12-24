@@ -17,6 +17,7 @@ import requests
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
+from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.lanpilot.drive_log import COLUMNS, drive_length, drives, finish_drives, lanpilot_root, prune_drives, \
   read_drive, routes_dir, sent_marker
@@ -115,6 +116,12 @@ class MapApp:
     raise SyncError(f"the app answered HTTP {status}")
 
 
+def connected(sm, allow_metered: bool) -> bool:
+  if not sm.seen["deviceState"] or sm["deviceState"].networkType == log.DeviceState.NetworkType.none:
+    return False
+  return allow_metered or not sm["deviceState"].networkMetered
+
+
 def sync(app: MapApp, directory: Path) -> int:
   sent = 0
   for drive in list(drives(directory)):
@@ -133,6 +140,7 @@ def sync(app: MapApp, directory: Path) -> int:
 def main():
   os.nice(10)
   directory = routes_dir()
+  params = Params()
   sm = messaging.SubMaster(["deviceState"])
   time.sleep(STOP_GRACE)
   if directory.exists():
@@ -142,8 +150,8 @@ def main():
   wait = PERIOD
   while True:
     sm.update(2000)
-    online = sm.seen["deviceState"] and sm["deviceState"].networkType != log.DeviceState.NetworkType.none and not sm["deviceState"].networkMetered
-    config = load_config() if online else None
+    # whoever sends during drives has accepted mobile data, and the drive's last minute still has to go out
+    config = load_config() if connected(sm, allow_metered=params.get_bool("RouteLive")) else None
     if config is not None:
       try:
         sent = sync(MapApp(config), directory)
