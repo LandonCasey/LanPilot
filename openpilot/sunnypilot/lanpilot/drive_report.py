@@ -1,10 +1,10 @@
 """
-Prints a short report on the last real drive: speed limits, steering, road edges and dropped
+Prints a short report on the last two real drives: speed limits, steering, road edges and dropped
 car messages. Run it on the comma, parked:
 
   PYTHONPATH=/data/openpilot python drive_report.py [logs folder]
 
-It only reads the drive's logs and a few settings, and writes nothing. It leaves out the VIN,
+It only reads the drives' logs and a few settings, and writes nothing. It leaves out the VIN,
 device ids, dates, road names and positions, so the output is safe to paste in a chat.
 """
 import glob
@@ -19,7 +19,9 @@ from openpilot.cereal import log
 from openpilot.common.params import Params
 
 LOGS = "/data/media/0/realdata"
-MIN_SEGMENTS = 5  # shorter routes are the car being moved or parked
+DRIVES = 2
+MIN_MOVING = 2.  # minutes above MOVING_SPEED; less is the car parked with the ignition on, or being moved
+MOVING_SPEED = 10 / 2.23694
 MPH = 2.23694
 INCH = 39.3701
 HALF_WIDTH = 1.826 / 2  # m, 2023 Elantra body without mirrors
@@ -35,7 +37,7 @@ PANDA_COUNTERS = ("rxBufferOverflow", "txBufferOverflow", "safetyRxInvalid", "sa
 BUS_COUNTERS = ("totalRxLostCnt", "totalTxLostCnt", "totalErrorCnt", "canCoreResetCnt")
 
 
-def read_events(path):
+def read_events(path, quiet=False):
   """Every event up to the first damaged one: a drive's last file is often cut short."""
   with open(path, "rb") as f:
     raw = f.read()
@@ -48,28 +50,41 @@ def read_events(path):
     except StopIteration:
       return
     except Exception as e:
-      print(f"note: one log file ends early ({type(e).__name__})")
+      if not quiet:
+        print(f"note: one log file ends early ({type(e).__name__})")
       return
 
 
-def last_drive(root):
-  routes = defaultdict(list)
+def routes(root):
+  """Each route's segment folders in order, newest route first."""
+  found = defaultdict(list)
   for d in glob.glob(os.path.join(root, "*--*--*")):
     name, _, seg = d.rpartition("--")
     if seg.isdigit():
-      routes[name].append((int(seg), d))
-  real = [r for r in routes.values() if len(r) >= MIN_SEGMENTS]
-  if not real:
-    return []
-  return [d for _, d in sorted(max(real, key=lambda r: max(os.path.getmtime(d) for _, d in r)))]
+      found[name].append((int(seg), d))
+  newest = sorted(found.values(), key=lambda r: max(os.path.getmtime(d) for _, d in r), reverse=True)
+  return [[d for _, d in sorted(r)] for r in newest]
 
 
-def log_file(segment):
-  for name in ("rlog.zst", "rlog", "qlog.zst", "qlog"):
-    path = os.path.join(segment, name)
-    if os.path.exists(path):
-      return path
+def log_file(segment, small=False):
+  names = ("rlog", "qlog")
+  for name in reversed(names) if small else names:
+    for path in (os.path.join(segment, name + ".zst"), os.path.join(segment, name)):
+      if os.path.exists(path):
+        return path
   return None
+
+
+def minutes_moving(segments):
+  """From the small logs, which are quick to read."""
+  seconds, last = 0., None
+  for path in filter(None, (log_file(d, small=True) for d in segments)):
+    for event in read_events(path, quiet=True):
+      if event.which() == "carState":
+        if last is not None and event.carState.vEgo > MOVING_SPEED:
+          seconds += min(max(event.logMonoTime - last, 0) * 1e-9, 1.)
+        last = event.logMonoTime
+  return seconds / 60
 
 
 class Rises:
@@ -268,7 +283,7 @@ class Report:
     return sorted(found, key=lambda f: (-f[0], len(f[5])))[:8]
 
   def print(self):
-    def steps(seen, limit=24):
+    def steps(seen, limit=40):
       text = ", ".join(f"{m:.1f}m {v} @{mph}" for m, v, mph in seen[:limit])
       return text + (f" ... {len(seen)} in all" if len(seen) > limit else "") if seen else "never sent"
 
@@ -293,7 +308,6 @@ class Report:
         print(f"{name}: not on any bus")
     for _, bus, address, i, unit, seen in self.limit_candidates():
       print(f"maybe a limit: bus {bus} {address:#x} byte {i} {unit}: {steps(seen, 12)}")
-    print("messages on camera bus:", " ".join(f"{a:x}" for b, a in sorted(self.can) if b == 2) or "none")
 
     print("\nSTEERING")
     print("learned:", {k: round(float(v), 3) for k, v in self.learned.items()}, "| you took the wheel:", self.presses)
@@ -323,21 +337,33 @@ def main(root):
   params = Params()
   if not params.get_bool("IsOffroad"):
     return print("The car is on. Turn it off, wait a minute, and run this again.")
-  segments = last_drive(root)
-  if not segments:
-    return print("No drive of 5 minutes or more is on the comma.")
   os.nice(19)
+  print("LANPILOT DRIVE REPORT 2")
+  print("settings now:", {k: params.get(k, return_default=True) for k in SETTINGS})
+  found = parked = 0
+  for segments in routes(root):
+    print("looking for your drives   ", end="\r", file=sys.stderr, flush=True)
+    if minutes_moving(segments) < MIN_MOVING:
+      parked += 1
+      continue
+    found += 1
+    report_drive(found, segments)
+    if found == DRIVES:
+      break
+  print(f"\n{found} drives reported, {parked} parked or very short logs skipped")
+
+
+def report_drive(number, segments):
   report, used = Report(), Counter()
   for n, segment in enumerate(segments, 1):
-    print(f"reading {n} of {len(segments)}", end="\r", file=sys.stderr, flush=True)
+    print(f"drive {number}: reading {n} of {len(segments)}   ", end="\r", file=sys.stderr, flush=True)
     if (path := log_file(segment)) is None:
       used["missing"] += 1
       continue
     used[os.path.basename(path).split(".")[0]] += 1
     for event in read_events(path):
       report.add(event)
-  print("LANPILOT DRIVE REPORT 1, files", dict(used))
-  print("settings now:", {k: params.get(k, return_default=True) for k in SETTINGS})
+  print(f"\n===== DRIVE {number} (1 is the newest), files", dict(used))
   report.print()
 
 

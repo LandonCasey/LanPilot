@@ -1,3 +1,5 @@
+import os
+
 import pytest
 import zstandard
 
@@ -7,18 +9,19 @@ from openpilot.common.params import Params
 from openpilot.sunnypilot.lanpilot import drive_report
 from openpilot.sunnypilot.lanpilot.drive_report import HALF_WIDTH, MPH
 
-SECONDS = 10  # per file
+SECONDS = 5  # per file
 VIN = "SECRETVIN12345678"
 
 
 @pytest.fixture(autouse=True)
-def parked():
+def parked(monkeypatch):
+  monkeypatch.setattr(drive_report, "MIN_MOVING", .3)  # keeps the made-up drives short
   Params().put_bool("IsOffroad", True, block=True)
   yield
   Params().remove("IsOffroad")
 
 
-def write_drive(root, segments=6, fill=0, name="00000004--abcdef0123"):
+def write_drive(root, segments=6, name="00000004--abcdef0123", mph=45):
   """45 mph with a sign for 45, 35, then 45; a close right edge in the middle; rising loss counters."""
   frame = 0
   for seg in range(segments):
@@ -40,7 +43,7 @@ def write_drive(root, segments=6, fill=0, name="00000004--abcdef0123"):
         return m
 
       m = new("carState")
-      m.carState.vEgo, m.carState.canValid = 45 / MPH, True
+      m.carState.vEgo, m.carState.canValid = mph / MPH, True
       m.carState.cruiseState.enabled, m.carState.cruiseState.speedCluster = True, 50 / MPH
       raw += m.to_bytes()
       m = new("carControl")
@@ -54,12 +57,10 @@ def write_drive(root, segments=6, fill=0, name="00000004--abcdef0123"):
       m.carStateSP.speedLimit = limit / MPH
       raw += m.to_bytes()
       if i % 10 == 0:
-        m = new("can", 3 + fill)
+        m = new("can", 3)
         m.can[0].src, m.can[0].address, m.can[0].dat = 2, 0x53E, bytes([i % 256, i % 16, limit, 0, 0, 0, 0, 0])
         m.can[1].src, m.can[1].address, m.can[1].dat = 0, 0x123, bytes([i % 256, 7])
         m.can[2].src, m.can[2].address, m.can[2].dat = 130, 0x777, bytes([limit])
-        for n in range(fill):
-          m.can[3 + n].src, m.can[3 + n].address, m.can[3 + n].dat = n % 3, 0x200 + n, bytes([frame // 10 % 256, n % 256, 0, 0, 0, 0, 0, frame % 251])
         raw += m.to_bytes()
         m = new("pandaStates", 1)
         m.pandaStates[0].rxBufferOverflow = 500 + seg
@@ -95,25 +96,36 @@ def test_report_reads_a_drive(tmp_path, capsys):
   before = sorted(tmp_path.rglob("*"))
   drive_report.main(str(tmp_path))
   out = capsys.readouterr().out
-  assert "limit from car: 0.0m 45 @45, 0.5m 35 @45, 0.7m 45 @45\n" in out
+  assert "limit from car: 0.0m 45 @45, 0.2m 35 @45, 0.3m 45 @45\n" in out
   assert "limit from map: 0.0m 0 @45\n" in out
   assert "set speed: 0.0m 50 @45\n" in out
-  assert "camera sign message 0x53E: bus 2, 600 sent" in out
+  assert "camera sign message 0x53E: bus 2, 300 sent" in out
   assert "nav limit message 0x544: not on any bus" in out
   assert "maybe a limit: bus 2 0x53e byte 2 mph" in out and out.count("maybe a limit") == 1
   assert "turns 0.80 of what's asked, at the torque limit 100.0%" in out
   assert "comma, straight: -4 right of lane center" in out
-  assert "to an edge: 1 times\n  0.3m right edge 4 in at 45 mph, straight, comma steering\n" in out
+  assert "to an edge: 1 times\n  0.2m right edge 4 in at 45 mph, straight, comma steering\n" in out
   assert "'panda 0 rxBufferOverflow': 5}" in out
   assert "ends early" in out
   assert VIN not in out and "Secret" not in out and "abcdef0123" not in out
   assert sorted(tmp_path.rglob("*")) == before
 
 
-def test_short_drives_are_skipped(tmp_path, capsys):
-  write_drive(tmp_path, segments=1)
+def test_reports_real_drives_newest_first_and_skips_parked_ones(tmp_path, capsys):
+  for i, (name, mph) in enumerate((("1--a", 60), ("2--b", 30), ("3--c", 45), ("4--d", 0))):
+    write_drive(tmp_path, name=name, mph=mph)
+    for d in tmp_path.glob(name + "--*"):
+      os.utime(d, (1000 + i, 1000 + i))
   drive_report.main(str(tmp_path))
-  assert "No drive" in capsys.readouterr().out
+  out = capsys.readouterr().out
+  assert "2 drives reported, 1 parked or very short logs skipped" in out
+  assert out.index("DRIVE 1") < out.index("set speed: 0.0m 50 @45") < out.index("DRIVE 2") < out.index("set speed: 0.0m 50 @30")
+  assert "@60" not in out
+
+
+def test_nothing_to_report(tmp_path, capsys):
+  drive_report.main(str(tmp_path))
+  assert "0 drives reported" in capsys.readouterr().out
 
 
 def test_refuses_while_the_car_is_on(tmp_path, capsys):
