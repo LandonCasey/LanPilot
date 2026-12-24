@@ -466,3 +466,55 @@ class TestPromptFreezeOvershoot:
     loop.run(0.5)
     assert loop.sla.state == SlaState.preActive
     assert loop.sla.v_cap < 45 * MPH_MS, f"active-session hold released: {loop.sla.v_cap}"
+
+
+class TestFollowLimitsDown:
+  """SpeedLimitAutoLower with the stock cruise: the set speed follows a lower limit, a higher one asks."""
+
+  def start(self, seed, limit=45):
+    loop = Loop(baseline_mph=60, seed=seed)
+    loop.sla.auto_lower = True  # not the param: it would leak into other tests
+    loop.limit_mph = limit
+    return loop
+
+  @pytest.mark.parametrize("seed", range(4))
+  def test_lowers_then_up_accepts(self, seed):
+    loop = self.start(seed)
+    loop.run(20)
+    assert (loop.ecu.dash, loop.v_cruise_mph) == (45, 45)
+    loop.limit_mph = 55
+    loop.run(2)
+    assert loop.sla.prompting and loop.ecu.dash == 45
+    loop.driver_press(ButtonType.accelCruise, 0.1)
+    loop.run(20)
+    assert (loop.ecu.dash, loop.v_cruise_mph) == (55, 55)
+
+  @pytest.mark.parametrize("seed", range(4))
+  def test_down_denies_and_the_dash_returns(self, seed):
+    loop = self.start(seed)
+    loop.run(20)
+    loop.limit_mph = 55
+    loop.run(2)
+    loop.driver_press(ButtonType.decelCruise, 0.1)
+    loop.run(20)
+    assert (loop.ecu.dash, loop.v_cruise_mph) == (45, 45)
+
+  def test_unanswered_rise_never_speeds_up(self):
+    loop = self.start(1)
+    loop.run(20)
+    loop.limit_mph = 55
+
+    def held(lp):
+      assert lp.ecu.dash == 45
+    loop.run(20, held)
+
+  @pytest.mark.parametrize("seed", range(4))
+  def test_plus_while_slowing_keeps_the_speed(self, seed):
+    loop = self.start(seed, limit=30)
+    loop.run(3)
+    dash = loop.ecu.dash
+    assert 30 < dash < 60
+    loop.driver_press(ButtonType.accelCruise, 0.1)
+    loop.run(20)
+    assert abs(loop.ecu.dash - dash) <= 2
+    assert loop.ecu.dash == loop.v_cruise_mph

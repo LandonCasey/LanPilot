@@ -2,6 +2,7 @@
 The turns and stop signs the owner saved in the map app: a copy on the comma, and which one the car is coming up to.
 
 These are only shown on the screen. Nothing here can reach steering, gas, brakes or the cruise set speed.
+The same file holds the school zones, which do reach speed assist: school_zones.py reads them on its own.
 """
 import json
 import math

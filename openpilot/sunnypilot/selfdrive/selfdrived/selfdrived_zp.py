@@ -34,6 +34,8 @@ class SelfdrivedZP:
   switched_to: bool = True
   # RoadEdgeLaneChangeEnabled is silent: the road edge alert drops its chime
   road_edge_silent: bool = False
+  # SpeedLimitAutoLower: the only prompt left is for a higher limit, so the alert can say what to press
+  asks_to_speed_up: bool = False
 
   def __init__(self, CP: structs.CarParams, params: Params | None = None):
     self.CP = CP
@@ -42,6 +44,7 @@ class SelfdrivedZP:
 
     self.speed_assist = self.params.get_bool(SPEED_ASSIST)
     self._read_road_edge_silent()
+    self._read_asks_to_speed_up()
     self.gap_timers = {ButtonType.gapAdjustCruise: 0}
     self.speed_assist_switched = False
     # put_bool writes on a background thread: the next poll may still read the old value
@@ -61,6 +64,9 @@ class SelfdrivedZP:
   def _read_road_edge_silent(self) -> None:
     SelfdrivedZP.road_edge_silent = read_road_edge_mode(self.params) == RoadEdgeMode.SILENT
 
+  def _read_asks_to_speed_up(self) -> None:
+    SelfdrivedZP.asks_to_speed_up = self.params.get_bool("SpeedLimitAutoLower")
+
   def update(self, CS, CS_SP, events, events_sp, icbm, personality: int) -> int:
     """Run just before selfdrived's own personality step; returns the personality."""
     self.frame += 1
@@ -68,6 +74,7 @@ class SelfdrivedZP:
     if self.frame % PARAMS_READ_FRAMES == 0:
       self._read_speed_assist(events_sp)
       self._read_road_edge_silent()
+      self._read_asks_to_speed_up()
 
     gap_bars = int(CS_SP.zoompilot.stockGapBars) if self.CP.openpilotLongitudinalControl else 0
     self.stock_gap = self.stock_gap or gap_bars > 0

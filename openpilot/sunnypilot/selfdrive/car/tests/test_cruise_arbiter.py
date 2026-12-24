@@ -407,14 +407,86 @@ class TestCruiseArbiterNonPcm:
     assert self.arb.state == SpeedLimitAssistState.active
     assert self.cap_mph() == 30
     assert self.arb.announce_counter == 1
-    assert round(self.v_cruise_kph * CV.KPH_TO_MPH) == 45
+    assert self.set_mph() == 30, "the set speed goes down with the limit"
 
-  def test_auto_lower_rises_back_to_setpoint_with_dash_walked_down(self):
-    self.auto(45)
-    self.engage(45, 30)
-    self.frame(30, 40)  # ICBM has walked the dash to 30
+  def set_mph(self):
+    return round(self.v_cruise_kph * CV.KPH_TO_MPH)
+
+  def rise(self, low, high):
+    """Following low from a faster setpoint, then the limit rises."""
+    self.auto(75)
+    self.engage(75, low)
+    assert self.set_mph() == low
+    self.frame(low, high)
+
+  @pytest.mark.parametrize("low, high", [(30, 40), (45, 55), (55, 65)])
+  def test_auto_lower_asks_before_every_rise(self, low, high):
+    """Also under the speed the driver first set, and above the 50 mph confirm threshold."""
+    self.rise(low, high)
+    assert self.arb.state == SpeedLimitAssistState.preActive
+    assert (self.set_mph(), self.cap_mph()) == (low, low)
+
+  def test_auto_lower_up_accepts(self):
+    self.rise(55, 65)
+    for _ in range(CONFIRM_REACTION_FRAMES):
+      self.frame(55, 65)
+    self.press(ButtonType.accelCruise, 55, 65)
     assert self.arb.state == SpeedLimitAssistState.active
-    assert self.cap_mph() == 40
+    assert (self.set_mph(), self.cap_mph()) == (65, 65)
+
+  def test_auto_lower_down_denies_without_a_step(self):
+    self.rise(55, 65)
+    for _ in range(CONFIRM_REACTION_FRAMES):
+      self.frame(55, 65)
+    self.press(ButtonType.decelCruise, 55, 65)
+    assert self.arb.state == SpeedLimitAssistState.inactive
+    assert self.set_mph() == 55
+    for _ in range(600):
+      self.frame(55, 65)
+    assert self.arb.state == SpeedLimitAssistState.inactive, "asked once"
+
+  def test_auto_lower_unanswered_rise_keeps_the_speed(self):
+    self.rise(45, 55)
+    for _ in range(600):
+      self.frame(45, 55)
+    assert self.arb.state == SpeedLimitAssistState.inactive
+    assert self.set_mph() == 45
+
+  def test_auto_lower_limit_falls_back_during_the_prompt(self):
+    self.rise(45, 55)
+    self.frame(45, 45)
+    assert self.arb.state == SpeedLimitAssistState.active
+    assert self.set_mph() == 45
+
+  def test_auto_lower_press_does_not_answer_a_newer_limit(self):
+    self.rise(45, 55)
+    for _ in range(CONFIRM_REACTION_FRAMES):
+      self.frame(45, 55)
+    self.frame(45, 55, events=[car_struct.CarState.ButtonEvent(type=ButtonType.accelCruise, pressed=True)])
+    self.frame(45, 70)
+    self.frame(45, 70, events=[car_struct.CarState.ButtonEvent(type=ButtonType.accelCruise, pressed=False)])
+    assert self.arb.state == SpeedLimitAssistState.preActive
+    assert self.set_mph() == 45
+
+  def test_auto_lower_blank_sign_keeps_the_drivers_speed(self):
+    self.auto(45)
+    self.engage(45, 45)
+    self.press(ButtonType.accelCruise, 45, 45)
+    self.v_cruise_kph = 50 * CV.MPH_TO_KPH
+    self.settle_dial(50, 45)
+    # the resolver keeps the last limit while the sources show none
+    self.arb._speed_limit = 0.
+    self.frame(50, 45)
+    assert self.arb.state == SpeedLimitAssistState.inactive
+    assert self.set_mph() == 50
+
+  def test_auto_lower_switched_on_mid_session_leaves_no_faster_speed_behind(self):
+    self.v_cruise_kph = 60 * CV.MPH_TO_KPH
+    self.active_at(60, 45)
+    assert self.set_mph() == 60
+    self.arb.auto_lower = True
+    self.frame(45, 45)
+    assert self.set_mph() == 45
 
   def test_auto_lower_still_asks_above_setpoint(self):
     self.auto(35)

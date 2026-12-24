@@ -56,6 +56,11 @@ class TestPreActivePrompt:
   def test_tizi_draws_the_sign_instead(self):
     assert _alert(EventNameSP.speedLimitPreActive, 45, 40).alert_size == AlertSize.none
 
+  def test_tizi_says_what_to_press(self, monkeypatch):
+    monkeypatch.setattr(events_zp.SelfdrivedZP, 'asks_to_speed_up', True)
+    alert = _alert(EventNameSP.speedLimitPreActive, 45, 40)
+    assert (alert.alert_text_1, alert.alert_text_2) == ("Speed up to 45 mph?", "Cruise up to accept, down to stay at 40")
+
 
 class TestActiveNotice:
   @pytest.mark.parametrize("target, set_speed, speed", [

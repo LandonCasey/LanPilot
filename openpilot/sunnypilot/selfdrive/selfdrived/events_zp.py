@@ -143,6 +143,12 @@ def speed_limit_pre_active_alert(CP: car.CarParams, CS: car.CarState, sm: messag
       alert_1_str = f"Press + for\n{get_display_speed(speed_limit_final_last, metric)}"
     elif set_speed_conv > speed_limit_final_last_conv:
       alert_1_str = f"Press - for\n{get_display_speed(speed_limit_final_last, metric)}"
+  elif SelfdrivedZP.asks_to_speed_up and set_speed_conv < speed_limit_final_last_conv:
+    return Alert(
+      f"Speed up to {get_display_speed(speed_limit_final_last, metric)}?",
+      f"Cruise up to accept, down to stay at {set_speed_conv}",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleLow, .1)
   else:
     alert_size = AlertSize.none
 
