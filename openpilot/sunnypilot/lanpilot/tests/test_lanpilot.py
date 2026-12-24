@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from openpilot.common.realtime import DT_CTRL
-from openpilot.sunnypilot.lanpilot import drive_log, route_recorder, route_sync
+from openpilot.sunnypilot.lanpilot import drive_log, route_live, route_recorder, route_sync
 from openpilot.sunnypilot.lanpilot.drive_log import COLUMNS, DriveWriter, drives, finish_drives, prune_drives, read_drive, sent_marker
 from openpilot.sunnypilot.lanpilot.route_recorder import RouteRecorder, worth_keeping
 from openpilot.sunnypilot.lanpilot.route_sync import MapApp, SyncError, check_config, make_upload, sync
@@ -188,7 +188,63 @@ class TestSync:
     assert route_sync.load_config() == CONFIG
 
 
+class TestLive:
+  def test_each_send_replaces_the_last_under_one_id(self, tmp_path):
+    writer = DriveWriter(tmp_path)
+    rows = thin(simulate())
+    session = FakeSession(201, 201, 201)
+    app = MapApp(CONFIG, session)
+    for row in rows[:len(rows) // 2]:
+      writer.write(row)
+    assert route_live.send_progress(app, tmp_path)
+    for row in rows[len(rows) // 2:]:
+      writer.write(row)
+    assert route_live.send_progress(app, tmp_path)
+    writer.close()
+    assert sync(app, tmp_path) == 1  # sending during the drive never counts as sent
+    assert len({url for _, url, _ in session.calls}) == 1
+    first, second, final = (call[2]["json"]["distance_m"] for call in session.calls)
+    assert first < second == final
+
+  def test_a_drive_that_may_be_dropped_is_not_sent(self, tmp_path):
+    writer = DriveWriter(tmp_path)
+    assert not route_live.send_progress(MapApp(CONFIG, FakeSession()), tmp_path)
+    for row in simulate()[:20]:
+      writer.write(row)
+    assert not route_live.send_progress(MapApp(CONFIG, FakeSession()), tmp_path)
+
+  def test_leftovers_from_a_power_cut_are_not_the_current_drive(self, tmp_path):
+    for name, age in (("1-00000000.part", 1), ("2-00000000.part", 2)):
+      (tmp_path / name).touch()
+      os.utime(tmp_path / name, (age, age))
+    assert route_live.current_drive(tmp_path).name == "2-00000000.part"
+
+  @pytest.mark.parametrize("network,metered,allow,expected",
+                           [("none", False, True, False), ("wifi", False, False, True), ("wifi", True, False, False), ("cell4G", True, True, True)])
+  def test_metered_networks_need_the_switch(self, network, metered, allow, expected):
+    import openpilot.cereal.messaging as messaging
+    device_state = messaging.new_message("deviceState").deviceState
+    device_state.networkType, device_state.networkMetered = network, metered
+
+    class SM(dict):
+      seen = {"deviceState": True}
+    assert route_sync.connected(SM(deviceState=device_state), allow) == expected
+
+
 class TestProcesses:
+  def test_live_needs_both_switches_and_the_car_on(self):
+    from openpilot.common.params import Params
+    from openpilot.system.manager.process_config import managed_processes
+    params = Params()
+    live = managed_processes["route_live"]
+    for record, send in ((False, True), (True, False), (True, True)):
+      params.put_bool("RouteRecorder", record, block=True)
+      params.put_bool("RouteLive", send, block=True)
+      assert live.should_run(True, params, None) == (record and send)
+      assert not live.should_run(False, params, None)
+    params.remove("RouteRecorder")
+    params.remove("RouteLive")
+
   def test_recorder_needs_the_switch_and_the_car_on(self):
     from openpilot.common.params import Params
     from openpilot.system.manager.process_config import managed_processes
@@ -238,3 +294,19 @@ class TestRealProcess:
     [path] = list(tmp_path.rglob("*.jsonl"))
     assert not list(tmp_path.rglob("*.part"))
     assert len(read_drive(path)) > 5
+
+
+class TestSpinnerInput:
+  def test_lines_written_together_are_all_seen(self):
+    from openpilot.common.spinner import StdinLines
+    r, w = os.pipe()
+    try:
+      stdin = StdinLines(r)
+      assert stdin.read() == []
+      os.write(w, b"99\n100\n<finish>\nha")
+      assert stdin.read() == ["99", "100", "<finish>"]
+      os.write(w, b"lf\n")
+      assert stdin.read() == ["half"]
+    finally:
+      os.close(r)
+      os.close(w)

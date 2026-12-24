@@ -56,8 +56,13 @@ class OSMLayout(Widget):
                                           tr("Saves where you drive, your speed, turns and the speed limits seen, for the LanPilot map app. "
                                              + "It only records and never changes how the car drives. Drives stay on this device unless you connect the app."),
                                           param="RouteRecorder")
+    self._route_live = toggle_item_sp(tr("Send Routes During Drives"),
+                                      tr("Sends the drive so far to your map app about once a minute, over Wi-Fi, a phone hotspot or mobile data. "
+                                         + "Needs Record Routes. When off, drives are sent once parked, and only over unmetered Wi-Fi."),
+                                      param="RouteLive")
 
-    self.items = [self._route_recorder, self._mapd_version, self._delete_maps_btn, self._progress, self._update_btn, self._country_btn, self._state_btn]
+    self.items = [self._route_recorder, self._route_live,
+                  self._mapd_version, self._delete_maps_btn, self._progress, self._update_btn, self._country_btn, self._state_btn]
 
   def _show_confirm(self, msg, confirm_text, func):
     gui_app.push_widget(ConfirmDialog(msg, confirm_text, callback=lambda res: func() if res == DialogResult.CONFIRM else None))

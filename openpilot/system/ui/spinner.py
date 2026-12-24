@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 import raylib_nb as rl
-import select
 import sys
 
+from openpilot.common.spinner import FINISH, StdinLines
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.text import wrap_text
@@ -48,6 +48,13 @@ class Spinner(Widget):
       self._progress = None
       self._wrapped_lines = wrap_text(text, FONT_SIZE, gui_app.width - MARGIN_H)
 
+  def finish(self) -> None:
+    self._logo.finish()
+
+  @property
+  def finished(self) -> bool:
+    return self._logo.finished
+
   def _render(self, rect: rl.Rectangle):
     if self._wrapped_lines:
       # Calculate total height required for spinner and text
@@ -77,27 +84,19 @@ class Spinner(Widget):
                         FONT_SIZE, 0.0, rl.WHITE)
 
 
-def _read_stdin():
-  """Non-blocking read of available lines from stdin."""
-  lines = []
-  while True:
-    rlist, _, _ = select.select([sys.stdin], [], [], 0.0)
-    if not rlist:
-      break
-    line = sys.stdin.readline().strip()
-    if line == "":
-      break
-    lines.append(line)
-  return lines
-
-
 def main():
   gui_app.init_window("Spinner")
   spinner = Spinner()
+  stdin = StdinLines(sys.stdin.fileno())
   for _ in gui_app.render():
-    text_list = _read_stdin()
+    text_list = stdin.read()
+    if FINISH in text_list:
+      text_list.remove(FINISH)
+      spinner.finish()
     if text_list:
       spinner.set_text(text_list[-1])
+    if spinner.finished:
+      gui_app.request_close()
 
     spinner.render(rl.Rectangle(0, 0, gui_app.width, gui_app.height))
 

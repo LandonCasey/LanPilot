@@ -62,7 +62,9 @@ python -m openpilot.sunnypilot.lanpilot.setup_map_app
 
 5. On the comma's screen, open **Settings**, then **OSM**, and turn on **Record Routes**.
 
-After a drive, park within reach of an unmetered Wi-Fi network. The drive appears in the app a minute or two after the car is off.
+To see a drive while it is still going, also turn on **Send Routes During Drives**. The comma then sends the drive so far about once a minute, over Wi-Fi, a phone hotspot or mobile data. If you use a hotspot, set it as metered in the comma's network settings, so it isn't used for large uploads such as video.
+
+Without that, after a drive, park within reach of an unmetered Wi-Fi network. The drive appears in the app a minute or two after the car is off.
 
 If the comma is ever lost, delete the service token in Cloudflare. That cuts off its access at once.
 

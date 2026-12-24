@@ -72,6 +72,9 @@ def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
 def route_recorder(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("RouteRecorder")
 
+def route_live(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return route_recorder(started, params, CP) and params.get_bool("RouteLive")
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -196,6 +199,7 @@ procs += [
 
   # LanPilot map app: records drives, and sends them with the car off
   PythonProcess("route_recorder", "openpilot.sunnypilot.lanpilot.route_recorder", route_recorder),
+  PythonProcess("route_live", "openpilot.sunnypilot.lanpilot.route_live", route_live),
   PythonProcess("route_sync", "openpilot.sunnypilot.lanpilot.route_sync", only_offroad),
 ]
 procs = extend_procs(procs)
