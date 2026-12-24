@@ -18,6 +18,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.rocket_fuel import RocketFuel
 from openpilot.selfdrive.ui.sunnypilot.onroad.satellites import SatelliteIndicator
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_limit import SpeedLimitRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.smart_cruise_control import SmartCruiseControlRenderer
+from openpilot.selfdrive.ui.sunnypilot.onroad.turn_prompt import TurnPrompt
 from openpilot.selfdrive.ui.sunnypilot.onroad.turn_signal import TurnSignalController
 from openpilot.selfdrive.ui.sunnypilot.onroad.circular_alerts import CircularAlertsRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_renderer import SpeedRenderer
@@ -50,6 +51,7 @@ class HudRendererSP(HudRenderer):
     self._long_indicator = LongIndicatorTizi()
     self._confidence_ball = ConfidenceBallTizi()
     self._satellites = SatelliteIndicator()
+    self._turn_prompt = TurnPrompt()
 
     self.pcm_cruise_speed: bool = True
     self.show_icbm_status: bool = False
@@ -165,6 +167,7 @@ class HudRendererSP(HudRenderer):
     self.smart_cruise_control_renderer.render(rect)
     self.turn_signal_controller.render(rect)
     self.circular_alerts_renderer.render(rect)
+    self._turn_prompt.render(rect)
     self.rocket_fuel.render(rect, ui_state.sm)
 
   def user_interacting(self) -> bool:

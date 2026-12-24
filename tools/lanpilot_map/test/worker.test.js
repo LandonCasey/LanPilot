@@ -58,7 +58,7 @@ test("the page is served with its protections", async () => {
   assert.match(response.headers.get("Content-Security-Policy"), /script-src 'self';/);
 });
 
-test("the comma can send drives and do nothing else", async () => {
+test("the comma can send drives, read turns and do nothing else", async () => {
   const as = deviceToken();
   assert.equal(await status("/api/device", { as }), 200);
   assert.equal(await status(`/api/drives/${ID}`, { as, method: "PUT", body: drive, origin: null }), 201);
@@ -67,7 +67,7 @@ test("the comma can send drives and do nothing else", async () => {
   assert.equal(await status("/api/drives", { as }), 403);
   assert.equal(await status(`/api/drives/${ID}/track`, { as }), 403);
   assert.equal(await status(`/api/drives/${ID}`, { as, method: "DELETE" }), 403);
-  assert.equal(await status("/api/marks", { as }), 403);
+  assert.equal(await status("/api/marks", { as }), 200);
   assert.equal(await status("/api/marks", { as, method: "POST", body: turnMark }), 403);
 });
 
@@ -152,4 +152,15 @@ test("a mark's name and speed can be changed, only by the owner", async () => {
   const saved = (await (await call("/api/marks")).json()).find((m) => m.id === id);
   assert.deepEqual([saved.name, saved.speed_mph, saved.enabled, saved.dir], ["Stop for gas?", 10, false, "left"]);
   await call(`/api/marks/${id}`, { method: "DELETE" });
+});
+
+test("the comma reads the turns that are on, and no other marks", async () => {
+  const made = [];
+  for (const body of [turnMark, { ...turnMark, name: "Off" }, speedMark]) made.push(await (await call("/api/marks", { method: "POST", body })).json());
+  await call(`/api/marks/${made[1].id}`, { method: "PATCH", body: { enabled: false } });
+  const seen = await (await call("/api/marks", { as: deviceToken() })).json();
+  assert.deepEqual(seen, [{ enabled: true, ...turnMark }]);
+  assert.equal(await status("/api/marks", { method: "POST", as: deviceToken(), body: turnMark }), 403);
+  assert.equal(await status(`/api/marks/${made[0].id}`, { method: "DELETE", as: deviceToken() }), 403);
+  for (const { id } of made) await call(`/api/marks/${id}`, { method: "DELETE" });
 });

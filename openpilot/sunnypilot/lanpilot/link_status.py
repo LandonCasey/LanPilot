@@ -50,10 +50,12 @@ def read_status(recording: bool, live: bool, driving: bool, network: bool) -> st
 
 
 class Link:
-  """Runs a sender's turn and notes whether the app answered. With nothing to send, it asks now and then."""
+  """Runs a sender's turn and notes whether the app answered. With nothing to send, it asks now and then.
+  Every few minutes it also fetches the saved turns."""
 
   def __init__(self):
     self.contacted = -CHECK_PERIOD
+    self.fetched = -CHECK_PERIOD
 
   def run(self, app, send: Callable[[], int]) -> int:
     try:
@@ -69,4 +71,7 @@ class Link:
       raise
     self.contacted = time.monotonic()
     write_status(True)
+    if self.contacted - self.fetched >= CHECK_PERIOD:
+      self.fetched = self.contacted
+      app.fetch_marks()
     return sent

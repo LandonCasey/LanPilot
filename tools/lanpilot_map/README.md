@@ -66,11 +66,11 @@ To see a drive while it is still going, also turn on **Send Routes During Drives
 
 Without that, after a drive, park within reach of an unmetered Wi-Fi network. The drive appears in the app a minute or two after the car is off.
 
-If the comma is ever lost, delete the service token in Cloudflare. That cuts off its access at once.
+If the comma is ever lost, delete the service token in Cloudflare. That cuts off its access at once. The token can send drives and read the names and places of your saved turns, but not read drives.
 
 ## What is stored, and where
 
-- **On the comma:** `/data/lanpilot/routes`, up to 300 drives or 200 MB, oldest deleted first. The app's address and token are in `/data/lanpilot/map_app.json`.
+- **On the comma:** `/data/lanpilot/routes`, up to 300 drives or 200 MB, oldest deleted first. The app's address and token are in `/data/lanpilot/map_app.json`, and a copy of your saved turns is in `/data/lanpilot/marks.json`.
 - **On your Cloudflare account:** the drives and your marks, in the `lanpilot-map` database.
 - **OpenStreetMap's tile server** draws the background, so it can see which area you are looking at, but not your drives.
 
