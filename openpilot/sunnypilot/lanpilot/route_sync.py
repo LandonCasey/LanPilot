@@ -22,6 +22,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.lanpilot.drive_log import COLUMNS, drive_length, drives, finish_drives, lanpilot_root, prune_drives, \
   read_drive, routes_dir, sent_marker, take_missing_gps
+from openpilot.sunnypilot.lanpilot.link_status import Link
 from openpilot.sunnypilot.lanpilot.turns import find_turns
 
 PERIOD = 60  # s
@@ -160,6 +161,7 @@ def main():
     finish_drives(directory)
     prune_drives(directory)
 
+  link = Link()
   wait = PERIOD
   while True:
     sm.update(2000)
@@ -167,7 +169,8 @@ def main():
     config = load_config() if connected(sm, allow_metered=params.get_bool("RouteLive")) else None
     if config is not None:
       try:
-        sent = sync(MapApp(config), directory)
+        app = MapApp(config)
+        sent = link.run(app, lambda app=app: sync(app, directory))
         if sent:
           cloudlog.info(f"route_sync: sent {sent} drives")
         wait = PERIOD
