@@ -2,7 +2,7 @@
 """
 Sends finished drives to the owner's own map app. Runs only with the car off.
 
-Data goes one way: the app's answers are read for success or failure and nothing else.
+The one thing it takes back is the list of turns the owner saved, which the screen shows on the way to them.
 """
 import base64
 import gzip
@@ -23,6 +23,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.lanpilot.drive_log import COLUMNS, drive_length, drives, finish_drives, lanpilot_root, prune_drives, \
   read_drive, routes_dir, sent_marker, take_missing_gps
 from openpilot.sunnypilot.lanpilot.link_status import Link
+from openpilot.sunnypilot.lanpilot.marks import MAX_BYTES, save_marks
 from openpilot.sunnypilot.lanpilot.turns import find_turns
 
 PERIOD = 60  # s
@@ -107,6 +108,16 @@ class MapApp:
     status = self.request("GET", "/api/device").status_code
     if status != 200:
       raise SyncError(f"the app refused the device: HTTP {status}")
+
+  def fetch_marks(self) -> None:
+    """Refresh the comma's copy of the saved turns. It keeps the old one if this fails."""
+    try:
+      response = self.request("GET", "/api/marks")
+      if response.status_code != 200 or len(response.content) > MAX_BYTES:
+        raise SyncError(f"no marks from the app: HTTP {response.status_code}")
+      save_marks(response.json())
+    except (SyncError, ValueError, OSError) as e:
+      cloudlog.warning(f"map app: {e}")
 
   def send(self, upload: dict) -> bool:
     """True once stored, False if the app will never take this drive; raises if it is worth trying again."""

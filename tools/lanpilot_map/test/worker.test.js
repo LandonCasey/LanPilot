@@ -58,7 +58,7 @@ test("the page is served with its protections", async () => {
   assert.match(response.headers.get("Content-Security-Policy"), /script-src 'self';/);
 });
 
-test("the comma can send drives and do nothing else", async () => {
+test("the comma can send drives, read turns and do nothing else", async () => {
   const as = deviceToken();
   assert.equal(await status("/api/device", { as }), 200);
   assert.equal(await status(`/api/drives/${ID}`, { as, method: "PUT", body: drive, origin: null }), 201);
@@ -67,7 +67,7 @@ test("the comma can send drives and do nothing else", async () => {
   assert.equal(await status("/api/drives", { as }), 403);
   assert.equal(await status(`/api/drives/${ID}/track`, { as }), 403);
   assert.equal(await status(`/api/drives/${ID}`, { as, method: "DELETE" }), 403);
-  assert.equal(await status("/api/marks", { as }), 403);
+  assert.equal(await status("/api/marks", { as }), 200);
   assert.equal(await status("/api/marks", { as, method: "POST", body: turnMark }), 403);
 });
 
@@ -139,4 +139,28 @@ test("map helpers", () => {
   assert.deepEqual(colored[0].points.at(-1), colored[1].points[0]);
   const limits = (car, map) => limitKind({ car: car * MPH, map: map * MPH });
   assert.deepEqual([limits(45, 45), limits(35, 45), limits(35, 0), limits(0, 45), limits(0, 0)], [0, 1, 2, 3, 4]);
+});
+
+test("a mark's name and speed can be changed, only by the owner", async () => {
+  const { id } = await (await call("/api/marks", { method: "POST", body: turnMark })).json();
+  const edited = { ...turnMark, name: "Stop for gas?", speed_mph: 10 };
+  assert.equal(await status(`/api/marks/${id}`, { method: "PUT", body: edited, as: deviceToken() }), 403);
+  assert.equal(await status(`/api/marks/${id}`, { method: "PUT", body: { ...edited, speed_mph: 500 } }), 400);
+  assert.equal(await status("/api/marks/nope", { method: "PUT", body: edited }), 404);
+  await call(`/api/marks/${id}`, { method: "PATCH", body: { enabled: false } });
+  assert.equal(await status(`/api/marks/${id}`, { method: "PUT", body: { id, ...edited } }), 200);
+  const saved = (await (await call("/api/marks")).json()).find((m) => m.id === id);
+  assert.deepEqual([saved.name, saved.speed_mph, saved.enabled, saved.dir], ["Stop for gas?", 10, false, "left"]);
+  await call(`/api/marks/${id}`, { method: "DELETE" });
+});
+
+test("the comma reads the turns that are on, and no other marks", async () => {
+  const made = [];
+  for (const body of [turnMark, { ...turnMark, name: "Off" }, speedMark]) made.push(await (await call("/api/marks", { method: "POST", body })).json());
+  await call(`/api/marks/${made[1].id}`, { method: "PATCH", body: { enabled: false } });
+  const seen = await (await call("/api/marks", { as: deviceToken() })).json();
+  assert.deepEqual(seen, [{ enabled: true, ...turnMark }]);
+  assert.equal(await status("/api/marks", { method: "POST", as: deviceToken(), body: turnMark }), 403);
+  assert.equal(await status(`/api/marks/${made[0].id}`, { method: "DELETE", as: deviceToken() }), 403);
+  for (const { id } of made) await call(`/api/marks/${id}`, { method: "DELETE" });
 });

@@ -59,6 +59,11 @@ async function driveRoutes(request, db, who, [id, part]) {
 }
 
 async function markRoutes(request, db, who, [id]) {
+  // the comma shows the saved turns on its screen, so it may read those that are on, and nothing else here
+  if (who === "device" && id === undefined && request.method === "GET") {
+    const { results } = await db.prepare("SELECT mark FROM marks WHERE enabled = 1 ORDER BY created_ms DESC").all();
+    return json(results.map(({ mark }) => ({ enabled: true, ...JSON.parse(mark) })).filter((m) => m.kind === "turn"));
+  }
   if (who !== "owner") return fail(403, "Not allowed");
   const { method } = request;
   if (id === undefined && method === "GET") {
@@ -73,6 +78,12 @@ async function markRoutes(request, db, who, [id]) {
     const row = { id: crypto.randomUUID(), created_ms: Date.now(), enabled: true };
     await db.prepare("INSERT INTO marks (id, created_ms, enabled, mark) VALUES (?, ?, 1, ?)").bind(row.id, row.created_ms, JSON.stringify(mark)).run();
     return json({ ...row, ...mark }, 201);
+  }
+  if (id !== undefined && method === "PUT") {
+    const mark = cleanMark(await readJson(request));
+    if (!mark) return fail(400, "Not a mark");
+    const { meta } = await db.prepare("UPDATE marks SET mark = ? WHERE id = ?").bind(JSON.stringify(mark), id).run();
+    return meta.changes ? json(mark) : fail(404, "Not found");
   }
   if (id !== undefined && method === "PATCH") {
     const body = await readJson(request);

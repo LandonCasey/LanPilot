@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from openpilot.common.realtime import DT_CTRL
-from openpilot.sunnypilot.lanpilot import drive_log, link_status, route_live, route_recorder, route_sync
+from openpilot.sunnypilot.lanpilot import drive_log, link_status, marks, route_live, route_recorder, route_sync
 from openpilot.sunnypilot.lanpilot.drive_log import COLUMNS, DriveWriter, drives, finish_drives, prune_drives, read_drive, sent_marker
 from openpilot.sunnypilot.lanpilot.route_recorder import RouteRecorder, worth_keeping
 from openpilot.sunnypilot.lanpilot.route_sync import MapApp, SyncError, check_config, make_upload, sync
@@ -155,7 +155,7 @@ class FakeSession:
 
   def request(self, method, url, **kwargs):
     self.calls.append((method, url, kwargs))
-    return SimpleNamespace(status_code=self.statuses.pop(0))
+    return SimpleNamespace(status_code=self.statuses.pop(0), content=b"[]", json=list)
 
 
 class TestSync:
@@ -260,6 +260,7 @@ class TestLink:
   def paths(self, monkeypatch, tmp_path):
     monkeypatch.setattr(link_status, "status_path", lambda: tmp_path / "status.json")
     monkeypatch.setattr(link_status, "lanpilot_root", lambda: tmp_path)
+    monkeypatch.setattr(marks, "lanpilot_root", lambda: tmp_path)
     (tmp_path / "map_app.json").touch()
 
   @staticmethod
@@ -286,7 +287,7 @@ class TestLink:
     link, session = link_status.Link(), FakeSession(200)
     app = MapApp(CONFIG, session)
     checks = []
-    app.check = lambda: checks.append(1)
+    app.check = lambda: checks.append(1)  # so the session's one answer is for the marks
     for _ in range(5):
       link.run(app, lambda: 0)
     assert len(checks) == 1 and self.status() == "ONLINE"
@@ -298,7 +299,7 @@ class TestLink:
     with pytest.raises(SyncError):
       link.run(MapApp(CONFIG, FakeSession(302)), lambda: 0)
     assert self.status() == "ERROR"
-    link.run(MapApp(CONFIG, FakeSession(200)), lambda: 0)
+    link.run(MapApp(CONFIG, FakeSession(200, 500)), lambda: 0)  # marks it can't have are no error
     assert self.status() == "ONLINE"
 
   def test_a_file_closed_while_read_is_not_the_apps_fault(self):
@@ -308,6 +309,52 @@ class TestLink:
     with pytest.raises(FileNotFoundError):
       link_status.Link().run(None, closed)
     assert self.status() == "ONLINE"
+
+
+HOME = {"kind": "turn", "enabled": True, "name": "Home", "at": [39.0, -98.0], "hdg": 90, "dir": "left", "speed_mph": 12}
+
+
+class TestMarks:
+  @pytest.fixture(autouse=True)
+  def root(self, monkeypatch, tmp_path):
+    monkeypatch.setattr(marks, "lanpilot_root", lambda: tmp_path)
+
+  @staticmethod
+  def coming(west_m=200., north_m=0., heading=90., speed=20., turns=(HOME,)):
+    lon = -98.0 - west_m / 86_400
+    return marks.next_turn(marks.clean_marks(list(turns)), 39.0 + north_m / 111_195, lon, heading, speed)
+
+  def test_it_shows_on_the_way_to_the_turn_only(self):
+    turn, away = self.coming()
+    assert turn.name == "Home" and turn.left and away == pytest.approx(200, abs=2)
+    assert self.coming(west_m=310) is None  # 15 s ahead at this speed
+    assert self.coming(west_m=310, speed=30) is not None
+    assert self.coming(west_m=-30) is None  # passed
+    assert self.coming(west_m=5) is None  # at the corner
+    assert self.coming(heading=270) is None  # driving away
+    assert self.coming(west_m=0, north_m=200, heading=180) is None  # on the cross street
+    assert self.coming(west_m=-200, heading=270) is None  # from the other side
+
+  def test_the_nearest_of_two(self):
+    near = {**HOME, "name": "Gas", "at": [39.0, -98.001]}
+    assert self.coming(turns=(HOME, near))[0].name == "Gas"
+
+  def test_marks_that_are_off_or_speeds_are_left_out(self):
+    assert marks.clean_marks([{**HOME, "enabled": False}, {**HOME, "kind": "speed"}]) == []
+
+  @pytest.mark.parametrize("bad", [{}, "x", [1], [{}], [{**HOME, "at": [39]}], [{**HOME, "at": [390, 0]}], [{**HOME, "dir": "up"}], [{**HOME, "name": 5}]])
+  def test_a_bad_answer_keeps_the_old_marks(self, bad):
+    marks.save_marks([HOME])
+    with pytest.raises(ValueError):
+      marks.save_marks(bad)
+    assert [m.name for m in marks.load_marks()] == ["Home"]
+
+  def test_fetching(self):
+    app = MapApp(CONFIG, FakeSession(200, 403))
+    app.fetch_marks()
+    marks.save_marks([HOME])
+    app.fetch_marks()  # refused, as by an older app
+    assert len(marks.load_marks()) == 1
 
 
 class TestProcesses:
