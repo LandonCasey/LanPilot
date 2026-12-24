@@ -60,8 +60,10 @@
       <button id="add-speed" type="button" class="primary">Mark a speed</button>
       <button id="add-turn" type="button" class="primary">Mark a turn</button>
       <button id="add-stop" type="button" class="primary">Mark a stop sign</button>
+      <button id="add-school" type="button" class="primary">Mark a school zone</button>
     </div>
     <p class="quiet">The comma shows your turns and stop signs as you come up to them, a few minutes after you save them. Turn a mark off to hide it. The car doesn't slow down or steer for marks.</p>
+    <p class="quiet">School zones tell speed assist to ignore the school speed outside the hours you enter. This needs the school zone update on the comma.</p>
     <ul id="mark-list" class="list"></ul>
     <p id="marks-empty" class="empty" hidden>No marks yet. Open a drive first to mark along the road you drove.</p>
   </div>
@@ -83,6 +85,15 @@
       <button id="side-right" type="button" aria-pressed="false">Right</button>
     </div>
     <label id="both-ways-row" class="check"><input id="both-ways" type="checkbox"> Same limit in the other direction</label>
+    <fieldset id="school-days">
+      <legend>Days</legend>
+      <div id="day-list" class="days"></div>
+    </fieldset>
+    <fieldset id="school-hours">
+      <legend>Hours on the sign</legend>
+      <div id="hour-list"></div>
+      <button id="add-hours" type="button" class="small">Add another time</button>
+    </fieldset>
     <p id="mark-error" class="error" role="alert" hidden></p>
     <div class="actions">
       <button id="mark-cancel" type="button">Cancel</button>

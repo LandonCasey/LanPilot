@@ -4,9 +4,14 @@ export const DRIVE_ID = /^[0-9]{1,12}-[0-9a-f]{8}$/;
 const MAX_TRACK_CHARS = 1_800_000; // a D1 row holds 2 MB
 const MAX_TURNS = 1000;
 const MAX_PATH = 2000;
+const MAX_WINDOWS = 6;
+const CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 const number = (x, min, max) => typeof x === "number" && x >= min && x <= max;
 const point = (p) => Array.isArray(p) && p.length === 2 && number(p[0], -90, 90) && number(p[1], -180, 180);
+const road = (p) => Array.isArray(p) && p.length >= 2 && p.length <= MAX_PATH && p.every(point);
+const time = (x) => typeof x === "string" && CLOCK.test(x);
+const window = (w) => Array.isArray(w) && w.length === 2 && w.every(time) && w[0] < w[1];
 const optional = (x, check) => x === null || check(x);
 
 function cleanTurn(t) {
@@ -36,8 +41,12 @@ export function cleanMark(m) {
   if (!Number.isInteger(m.speed_mph) || !number(m.speed_mph, 5, 85)) return null;
   const common = { kind: m.kind, name: m.name.trim(), speed_mph: m.speed_mph };
   if (m.kind === "speed") {
-    const ok = Array.isArray(m.path) && m.path.length >= 2 && m.path.length <= MAX_PATH && m.path.every(point) && typeof m.both_ways === "boolean";
-    return ok ? { ...common, path: m.path, both_ways: m.both_ways } : null;
+    return road(m.path) && typeof m.both_ways === "boolean" ? { ...common, path: m.path, both_ways: m.both_ways } : null;
+  }
+  if (m.kind === "school") { // hours in local time, day 1 is Monday
+    const ok = road(m.path) && Array.isArray(m.hours) && m.hours.length >= 1 && m.hours.length <= MAX_WINDOWS && m.hours.every(window) &&
+      Array.isArray(m.days) && m.days.length >= 1 && m.days.every((d) => Number.isInteger(d) && number(d, 1, 7)) && new Set(m.days).size === m.days.length;
+    return ok ? { ...common, path: m.path, hours: m.hours.toSorted(), days: m.days.toSorted() } : null;
   }
   if (m.kind === "turn") {
     const ok = point(m.at) && number(m.hdg, 0, 360) && ["left", "right"].includes(m.dir);
