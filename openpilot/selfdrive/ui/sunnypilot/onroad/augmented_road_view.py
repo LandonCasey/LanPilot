@@ -18,3 +18,11 @@ class AugmentedRoadViewSP:
     # a tap on the experimental button must not also toggle the sidebar; the HUD renders, and the
     # button takes the press, before this view handles it
     self.set_touch_valid_callback(lambda: not self._hud_renderer.user_interacting())
+
+  @property
+  def parking(self) -> bool:
+    """The parking guide is up. It draws on the ground close ahead, which only the wide camera sees."""
+    return self._hud_renderer.parking_guide.showing
+
+  def _draw_parking_spot(self) -> None:
+    self._hud_renderer.parking_guide.draw_ground(self._content_rect, self.model_renderer.car_space_transform)

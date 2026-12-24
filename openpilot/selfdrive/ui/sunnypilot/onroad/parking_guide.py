@@ -1,22 +1,26 @@
 """
-The way into the saved parking spot, from above: the spot in green, walls in red, the car in white, and in blue
-where the front wheels point now. Off by default. It only shows: the driver steers, brakes and watches the driveway.
+The way into the saved parking spot: drawn on the ground in the camera picture, and from above with the spot in green,
+walls in red, the car in white, and in blue where the front wheels point now. Off by default. It only shows: the driver steers, brakes and watches the driveway.
 """
 import time
 from itertools import pairwise
 
+import numpy as np
 import raylib_nb as rl
 
 from opendbc.car.structs import car
 from openpilot.cereal import log
 from openpilot.common.constants import CV
+from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.onroad.hud_renderer import COLORS
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.lanpilot.chime import ring
 from openpilot.sunnypilot.lanpilot.parking.board import Status, read_status
+from openpilot.sunnypilot.lanpilot.parking.ground import spot_fill, spot_lines, to_screen, wall_lines
 from openpilot.sunnypilot.lanpilot.parking.guide import LENGTH, NOSE, WIDTH, Advice, Place, Say, Walls, advise, wheel_to_curvature
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
+from openpilot.system.ui.lib.polygon import draw_polygon
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 
@@ -29,11 +33,13 @@ SHOW_FROM = 25.0  # m
 RING_AGAIN = 60.0  # s
 INCH = 0.0254
 
-PANEL_WIDTH, PANEL_HEIGHT = 620, 760
+PANEL_WIDTH, PANEL_HEIGHT = 620, 690
 MARGIN = 40
-HEAD = 200  # px of the panel for words
+BELOW = 100  # px left for the satellite count
+HEAD = 180  # px of the panel for words
 SPOT_COLOR = rl.Color(26, 242, 66, 255)
 WALL_COLOR = rl.Color(235, 60, 50, 255)
+GROUND_FILL, GROUND_LINE, GROUND_WALL = rl.Color(26, 242, 66, 70), rl.Color(26, 242, 66, 220), rl.Color(235, 60, 50, 220)
 PATH_COLOR = rl.Color(70, 160, 255, 255)
 
 WORDS = {
@@ -122,10 +128,24 @@ class ParkingGuide(Widget):
   def _render(self, rect: rl.Rectangle) -> None:
     if self.advice is None or self.place is None or ui_state.sm["selfdriveState"].alertSize == log.SelfdriveState.AlertSize.full:
       return
-    panel = rl.Rectangle(rect.x + rect.width - PANEL_WIDTH - MARGIN, rect.y + rect.height - PANEL_HEIGHT - MARGIN, PANEL_WIDTH, PANEL_HEIGHT)
+    panel = rl.Rectangle(rect.x + rect.width - PANEL_WIDTH - MARGIN, rect.y + rect.height - PANEL_HEIGHT - BELOW, PANEL_WIDTH, PANEL_HEIGHT)
     rl.draw_rectangle_rounded(panel, 0.06, 10, rl.Color(0, 0, 0, 215))
     self._draw_words(panel, self.advice)
     self._draw_map(rl.Rectangle(panel.x + 20, panel.y + HEAD, panel.width - 40, panel.height - HEAD - 20), self.place)
+
+  def draw_ground(self, rect: rl.Rectangle, transform: np.ndarray) -> None:
+    """The spot and walls as if painted on the driveway. transform takes points around the car to the screen."""
+    if self.advice is None or self.place is None or self._status is None or self.lost:
+      return
+    if ui_state.sm["selfdriveState"].alertSize == log.SelfdriveState.AlertSize.full:
+      return
+    heights = ui_state.sm["extrinsicsCalibration"].height
+    height = heights[0] if len(heights) else HEIGHT_INIT[0]
+    shapes = [(spot_fill(), GROUND_FILL), *((line, GROUND_LINE) for line in spot_lines()), *((line, GROUND_WALL) for line in wall_lines(self._walls))]
+    for corners, color in shapes:
+      points = to_screen(corners, self.place, self._status.tilt, height, transform)
+      if len(points):
+        draw_polygon(rect, points, color)
 
   def _draw_words(self, panel: rl.Rectangle, advice: Advice) -> None:
     if self.lost:

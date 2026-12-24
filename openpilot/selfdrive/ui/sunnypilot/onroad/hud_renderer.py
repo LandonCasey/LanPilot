@@ -180,5 +180,9 @@ class HudRendererSP(HudRenderer):
     self._family_mode.render(rect)
     self.rocket_fuel.render(rect, ui_state.sm)
 
+  @property
+  def parking_guide(self) -> ParkingGuide:
+    return self._parking_guide
+
   def user_interacting(self) -> bool:
     return self._speed_assist_button.is_pressed

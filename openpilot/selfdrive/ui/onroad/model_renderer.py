@@ -72,6 +72,10 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
     self._car_space_transform = transform.astype(np.float32)
     self._transform_dirty = True
 
+  @property
+  def car_space_transform(self) -> np.ndarray:
+    return self._car_space_transform
+
   def _draw_offset(self) -> np.ndarray:
     return np.zeros(2, dtype=np.float32)
 
