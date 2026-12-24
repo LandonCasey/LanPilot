@@ -4,8 +4,11 @@ Copyright (c) 2026-, Zeph Leggett.
 This file is part of zoompilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+from pathlib import Path
+
 import raylib_nb as rl
 
+from openpilot.common.hardware.hw import Paths
 from openpilot.system.ui.lib.application import gui_app
 
 # a glow travelling around the LanPilot logo, prebuilt as a square sprite-sheet atlas
@@ -20,6 +23,8 @@ FPS = 30.0
 WHITE_FADE = (0.0, 0.4)
 BLUE_FADE = (0.9, 1.4)
 FINALE_END = 1.8
+INTRO_OUT = (1.8, 2.1)  # StartupLogo only: it clears to show the screen behind it
+MAX_STEP = 0.1  # s; the UI's first frames are slow, and must not skip the animation
 
 
 def fade(t: float, span: tuple[float, float]) -> float:
@@ -66,3 +71,45 @@ class GlowLogo:
   def _draw_cell(texture: rl.Texture, column: int, row: int, cell: int, dst: rl.Rectangle, alpha: float) -> None:
     src = rl.Rectangle(column * cell, row * cell, cell, cell)
     rl.draw_texture_pro(texture, src, dst, rl.Vector2(0, 0), 0.0, rl.Color(255, 255, 255, round(255 * alpha)))
+
+
+def shown_marker() -> Path:
+  """In memory, so it is gone after a reboot."""
+  return Path(Paths.shm_path()) / "lanpilot_logo_shown"
+
+
+def mark_shown() -> None:
+  try:
+    shown_marker().touch()
+  except OSError:
+    pass
+
+
+class StartupLogo:
+  """A quick logo as the UI opens, for a boot that had nothing to build and so no spinner: the character
+  fades up, then the lane lines. Once per boot, and never over the driving screen."""
+
+  def __init__(self):
+    self._time = 0.0
+    self._last: float | None = None
+    self.active = not shown_marker().exists()
+    if self.active:
+      mark_shown()
+      self._lit = gui_app.texture(LIT_ASSET)
+      self._size = 360 if gui_app.big_ui() else 140
+
+  def draw(self, driving: bool) -> None:
+    if not self.active:
+      return
+    now = rl.get_time()
+    self._time += min(now - self._last, MAX_STEP) if self._last is not None else 0.0
+    self._last = now
+    if driving or self._time >= INTRO_OUT[1]:
+      self.active = False
+      return
+
+    visible = 1.0 - fade(self._time, INTRO_OUT)
+    rl.draw_rectangle(0, 0, gui_app.width, gui_app.height, rl.Color(0, 0, 0, round(255 * visible)))
+    dst = rl.Rectangle((gui_app.width - self._size) / 2, (gui_app.height - self._size) / 2, self._size, self._size)
+    for cell, span in enumerate((WHITE_FADE, BLUE_FADE)):
+      GlowLogo._draw_cell(self._lit, cell, 0, self._lit.height, dst, fade(self._time, span) * visible)

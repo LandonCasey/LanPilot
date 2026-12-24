@@ -7,7 +7,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.text import wrap_text
 from openpilot.system.ui.widgets import Widget
-from openpilot.sunnypilot.system.ui.glow_logo import GlowLogo
+from openpilot.sunnypilot.system.ui.glow_logo import GlowLogo, mark_shown
 
 # Constants
 if gui_app.big_ui():
@@ -93,6 +93,7 @@ def main():
     if FINISH in text_list:
       text_list.remove(FINISH)
       spinner.finish()
+      mark_shown()
     if text_list:
       spinner.set_text(text_list[-1])
     if spinner.finished:
