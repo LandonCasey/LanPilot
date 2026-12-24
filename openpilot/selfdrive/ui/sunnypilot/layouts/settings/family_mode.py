@@ -9,9 +9,9 @@ from openpilot.system.ui.sunnypilot.lib.styles import style
 from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp
 
 DESCRIPTION = tr_noop(
-  "Turns off the experimental features: alpha longitudinal, speed limit and curve slowing, passing, parking and turn " +
-  "messages, lane changes without a nudge, turn desires and lane center assist. Normal steering stays, and the car's own cruise " +
-  "and front radar take over. Your settings come back when you turn it off.")
+  "Drives with zoompilot's own features only. Turns off alpha longitudinal and what LanPilot added: Slow Without Asking, " +
+  "Ask to Pass, the parking guide, school zones, and turn and stop sign messages. The car's own cruise and front " +
+  "radar take over. Everything else stays as you set it, and drives are still saved. Your settings come back when you turn it off.")
 
 STATUS = {
   FamilyState.OFF: "",
