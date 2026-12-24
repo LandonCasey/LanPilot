@@ -12,6 +12,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.blendful_zp import TorqueBarZP
 from openpilot.selfdrive.ui.sunnypilot.onroad.developer_ui import DeveloperUiRenderer, DeveloperUiState, get_bottom_dev_ui_offset
 from openpilot.selfdrive.ui.sunnypilot.onroad.confidence_ball import ConfidenceBallTizi
 from openpilot.selfdrive.ui.sunnypilot.onroad.long_indicator import LongIndicatorTizi
+from openpilot.selfdrive.ui.sunnypilot.onroad.mark_prompt import MarkPrompt
 from openpilot.selfdrive.ui.sunnypilot.onroad.pass_prompt import PassPrompt
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_assist_button import SpeedAssistButton
 from openpilot.selfdrive.ui.sunnypilot.onroad.road_name import RoadNameRenderer
@@ -19,7 +20,6 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.rocket_fuel import RocketFuel
 from openpilot.selfdrive.ui.sunnypilot.onroad.satellites import SatelliteIndicator
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_limit import SpeedLimitRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.smart_cruise_control import SmartCruiseControlRenderer
-from openpilot.selfdrive.ui.sunnypilot.onroad.turn_prompt import TurnPrompt
 from openpilot.selfdrive.ui.sunnypilot.onroad.turn_signal import TurnSignalController
 from openpilot.selfdrive.ui.sunnypilot.onroad.circular_alerts import CircularAlertsRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_renderer import SpeedRenderer
@@ -52,7 +52,7 @@ class HudRendererSP(HudRenderer):
     self._long_indicator = LongIndicatorTizi()
     self._confidence_ball = ConfidenceBallTizi()
     self._satellites = SatelliteIndicator()
-    self._turn_prompt = TurnPrompt()
+    self._mark_prompt = MarkPrompt()
     self._pass_prompt = PassPrompt()
 
     self.pcm_cruise_speed: bool = True
@@ -169,8 +169,8 @@ class HudRendererSP(HudRenderer):
     self.smart_cruise_control_renderer.render(rect)
     self.turn_signal_controller.render(rect)
     self.circular_alerts_renderer.render(rect)
-    self._turn_prompt.render(rect)
-    self._pass_prompt.may_show = self._turn_prompt.coming is None
+    self._mark_prompt.render(rect)
+    self._pass_prompt.may_show = not self._mark_prompt.showing
     self._pass_prompt.render(rect)
     self.rocket_fuel.render(rect, ui_state.sm)
 

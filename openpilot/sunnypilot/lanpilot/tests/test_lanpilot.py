@@ -320,9 +320,9 @@ class TestMarks:
     monkeypatch.setattr(marks, "lanpilot_root", lambda: tmp_path)
 
   @staticmethod
-  def coming(west_m=200., north_m=0., heading=90., speed=20., turns=(HOME,)):
+  def coming(west_m=200., north_m=0., heading=90., speed=20., turns=(HOME,), kind="turn"):
     lon = -98.0 - west_m / 86_400
-    return marks.next_turn(marks.clean_marks(list(turns)), 39.0 + north_m / 111_195, lon, heading, speed)
+    return marks.next_mark(marks.clean_marks(list(turns)), kind, 39.0 + north_m / 111_195, lon, heading, speed)
 
   def test_it_shows_on_the_way_to_the_turn_only(self):
     turn, away = self.coming()
@@ -338,6 +338,12 @@ class TestMarks:
   def test_the_nearest_of_two(self):
     near = {**HOME, "name": "Gas", "at": [39.0, -98.001]}
     assert self.coming(turns=(HOME, near))[0].name == "Gas"
+
+  def test_a_stop_sign_at_the_same_corner(self):
+    stop = {"kind": "stop", "enabled": True, "name": "", "at": [39.0, -98.0], "hdg": 90}
+    assert self.coming(turns=(HOME, stop))[0].name == "Home"
+    assert self.coming(turns=(HOME, stop), kind="stop")[0].kind == "stop"
+    assert self.coming(kind="stop") is None
 
   def test_marks_that_are_off_or_speeds_are_left_out(self):
     assert marks.clean_marks([{**HOME, "enabled": False}, {**HOME, "kind": "speed"}]) == []

@@ -9,7 +9,7 @@ import raylib_nb as rl
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.onroad.hud_renderer import COLORS
-from openpilot.selfdrive.ui.sunnypilot.onroad.turn_prompt import draw_prompt
+from openpilot.selfdrive.ui.sunnypilot.onroad.mark_prompt import Icon, draw_prompt
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.lanpilot.chime import ring
 from openpilot.sunnypilot.lanpilot.passing import PassAdvisor, Traffic
@@ -54,7 +54,7 @@ class PassPrompt(Widget):
     self._enabled = False
     self._read_at = 0.0
     self.showing = False
-    self.may_show = True  # False while a saved turn has the place on the screen
+    self.may_show = True  # False while a saved turn or stop sign has the place on the screen
 
   def _update_state(self) -> None:
     now = time.monotonic()
@@ -73,4 +73,4 @@ class PassPrompt(Widget):
 
   def _render(self, rect: rl.Rectangle) -> None:
     if self.showing:
-      draw_prompt(rect, True, tr("Pass?"), tr("Look, then signal left"), COLORS.WHITE)
+      draw_prompt(rect, Icon.LEFT, tr("Pass?"), tr("Look, then signal left"), COLORS.WHITE)

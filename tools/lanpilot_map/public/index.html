@@ -32,6 +32,7 @@
 <section id="sheet">
   <nav role="tablist">
     <button id="tab-drives" type="button" role="tab" aria-selected="true" aria-controls="drives">Drives</button>
+    <button id="tab-turns" type="button" role="tab" aria-selected="false" aria-controls="turns">Turns</button>
     <button id="tab-marks" type="button" role="tab" aria-selected="false" aria-controls="marks">Marks</button>
   </nav>
 
@@ -48,12 +49,19 @@
     <p id="drives-empty" class="empty" hidden>No drives yet. On the comma, turn on Record Routes in the OSM settings. Drives show up here after you park on Wi-Fi.</p>
   </div>
 
+  <div id="turns" role="tabpanel" aria-labelledby="tab-turns" hidden>
+    <p class="quiet">Turns you've made more than once, from all your drives together.</p>
+    <ul id="turn-list" class="list"></ul>
+    <p id="turns-empty" class="empty" hidden>No repeats yet. A turn shows up here once you've made it twice.</p>
+  </div>
+
   <div id="marks" role="tabpanel" aria-labelledby="tab-marks" hidden>
     <div class="actions">
       <button id="add-speed" type="button" class="primary">Mark a speed</button>
       <button id="add-turn" type="button" class="primary">Mark a turn</button>
+      <button id="add-stop" type="button" class="primary">Mark a stop sign</button>
     </div>
-    <p class="quiet">The comma shows a turn's name as you come up to it, a few minutes after you save it. Turn a mark off to hide it. The car doesn't slow down or steer for marks.</p>
+    <p class="quiet">The comma shows your turns and stop signs as you come up to them, a few minutes after you save them. Turn a mark off to hide it. The car doesn't slow down or steer for marks.</p>
     <ul id="mark-list" class="list"></ul>
     <p id="marks-empty" class="empty" hidden>No marks yet. Open a drive first to mark along the road you drove.</p>
   </div>
@@ -65,7 +73,7 @@
     <label for="mark-name">Name</label>
     <input id="mark-name" maxlength="80" autocomplete="off">
     <label for="mark-speed" id="mark-speed-label"></label>
-    <div class="stepper">
+    <div id="mark-stepper" class="stepper">
       <button id="slower" type="button" aria-label="5 mph slower">−5</button>
       <input id="mark-speed" type="number" inputmode="numeric" min="5" max="85" step="1" required>
       <button id="faster" type="button" aria-label="5 mph faster">+5</button>

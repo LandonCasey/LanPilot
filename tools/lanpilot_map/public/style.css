@@ -57,6 +57,7 @@ main { position: relative; }
   box-shadow: 0 1px 3px #0007;
 }
 .pin.sign { border: 3px solid #1a1a1a; border-radius: 6px; background: #fff; color: #1a1a1a; }
+.pin.stop { border: 2px solid #fff; border-radius: 0; background: #b3131b; color: #fff; font-size: 10px; box-shadow: none; clip-path: polygon(29% 0, 71% 0, 100% 29%, 100% 71%, 71% 100%, 29% 100%, 0 71%, 0 29%); }
 .pin.off { opacity: .5; }
 
 #legend { margin-bottom: 10px; }
