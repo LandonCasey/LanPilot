@@ -1,4 +1,4 @@
-<img src="docs/lanpilot-logo.png" width="140" alt="LanPilot logo: 兰, orchid">
+<img src="docs/lanpilot-logo.png" width="140" alt="LanPilot logo: 兰, orchid, drawn as a road between two blue lane lines">
 
 # LanPilot
 
