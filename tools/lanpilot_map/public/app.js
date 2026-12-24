@@ -144,9 +144,9 @@ function drawDrive() {
   $("by-limits").setAttribute("aria-pressed", colorBy === "limits");
 }
 
-function popup(at, title, facts) {
+function popup(at, title, facts, ...extra) {
   const list = el("dl", {}, ...facts.flatMap(([name, value]) => [el("dt", { textContent: name }), el("dd", { textContent: value })]));
-  L.popup().setLatLng(at).setContent(el("div", {}, el("strong", { textContent: title }), list)).openOn(map);
+  L.popup().setLatLng(at).setContent(el("div", {}, el("strong", { textContent: title }), list, ...extra)).openOn(map);
 }
 
 const limit = (v) => (toMph(v) ? `${toMph(v)} mph` : "none seen");
@@ -160,10 +160,14 @@ function showPoint(row) {
   ]);
 }
 
+// The saved mark for a turn that was driven: same corner, same side, arriving the same way.
+const markOn = (turn) => marks.find((m) => m.kind === "turn" && m.dir === turn.dir && distance(m.at, [turn.lat, turn.lon]) < SNAP_METERS &&
+  Math.abs(((m.hdg - turn.hdg + 540) % 360) - 180) < 60);
+
 const signalText = (turn) => (turn.signal_m === null ? "not used" : `${Math.round((turn.signal_m * 3.281) / 10) * 10} ft before`);
 
 function showTurn(turn) {
-  popup([turn.lat, turn.lon], turn.dir === "left" ? "Left turn" : "Right turn", [
+  popup([turn.lat, turn.lon], markOn(turn)?.name || (turn.dir === "left" ? "Left turn" : "Right turn"), [
     ["Came in at", `${toMph(turn.v_approach)} mph`],
     ["Slowest", `${toMph(turn.v_min)} mph`],
     ["Blinker", signalText(turn)],
@@ -184,12 +188,15 @@ function showDriveDetail() {
 
   const top = Math.max(...rows.map((r) => r.v));
   const turns = drive.turns.map((turn) => {
+    const mark = markOn(turn);
+    const speeds = `${turn.dir === "left" ? "Left" : "Right"}, ${toMph(turn.v_approach)} down to ${toMph(turn.v_min)} mph`;
+    const blinker = `Blinker ${signalText(turn)}`;
     const go = el("button", { type: "button", className: "row" },
-      el("strong", { textContent: `${turn.dir === "left" ? "Left" : "Right"}, ${toMph(turn.v_approach)} down to ${toMph(turn.v_min)} mph` }),
-      el("span", { textContent: `Blinker ${signalText(turn)}` }));
+      el("strong", { textContent: mark?.name || speeds }),
+      el("span", { textContent: mark?.name ? `${speeds}. ${blinker}` : blinker }));
     go.addEventListener("click", () => { map.setView([turn.lat, turn.lon], 17); showTurn(turn); });
-    const save = el("button", { type: "button", className: "small", textContent: "Mark it" });
-    save.addEventListener("click", () => openTurnForm(turnMark(turn)));
+    const save = mark ? editButton(mark) : el("button", { type: "button", className: "small", textContent: "Name it" });
+    if (!mark) save.addEventListener("click", () => openForm(turnMark(turn)));
     return el("li", {}, go, save);
   });
 
@@ -220,7 +227,14 @@ function markSummary(m) {
   return `${m.speed_mph} mph for ${miles(length)} mi, ${way}`;
 }
 
+function editButton(mark) {
+  const edit = el("button", { type: "button", className: "small", textContent: "Edit" });
+  edit.addEventListener("click", () => openForm(mark));
+  return edit;
+}
+
 function showMarks() {
+  if (open) showDriveDetail(); // its turns show the names of their marks
   markLayer.clearLayers();
   for (const m of marks) {
     const off = m.enabled ? "" : " off";
@@ -229,7 +243,7 @@ function showMarks() {
     }
     const icon = m.kind === "speed" ? pin(String(m.speed_mph), `sign${off}`, 34) : pin(m.dir === "left" ? "↰" : "↱", `sign${off}`, 32);
     L.marker(markSpot(m), { icon, zIndexOffset: 1000, title: m.name || markSummary(m), bubblingMouseEvents: true }).addTo(markLayer)
-      .on("click", () => { if (!draft) popup(markSpot(m), m.name || "Mark", [["Saved as", markSummary(m)]]); });
+      .on("click", () => { if (!draft) popup(markSpot(m), m.name || "Mark", [["Saved as", markSummary(m)]], editButton(m)); });
   }
 
   $("marks-empty").hidden = marks.length > 0;
@@ -251,7 +265,7 @@ function showMarks() {
       marks = marks.filter((other) => other.id !== m.id);
       showMarks();
     }));
-    return el("li", {}, go, toggle, remove);
+    return el("li", {}, go, editButton(m), toggle, remove);
   }));
 }
 
@@ -304,7 +318,7 @@ map.on("click", ({ latlng }) => {
     const known = open?.drive.turns.find((t) => distance([t.lat, t.lon], at) < SNAP_METERS);
     if (known) {
       endDraft();
-      openTurnForm(turnMark(known));
+      openForm(turnMark(known));
       return;
     }
   }
@@ -318,7 +332,7 @@ map.on("click", ({ latlng }) => {
       toast("Tap a little farther back on the road you arrive on.");
     } else {
       endDraft();
-      openTurnForm({ kind: "turn", name: "", at: corner.at, hdg: Math.round(heading(road.at, corner.at)) % 360, dir: null, speed_mph: 15 });
+      openForm({ kind: "turn", name: "", at: corner.at, hdg: Math.round(heading(road.at, corner.at)) % 360, dir: null, speed_mph: 15 });
       return;
     }
   }
@@ -331,30 +345,30 @@ function turnMark(turn) {
   return { kind: "turn", name: row.road ? `Turn at ${row.road}`.slice(0, 80) : "", at: [turn.lat, turn.lon], hdg: turn.hdg, dir: turn.dir, speed_mph: speed };
 }
 
-let form = null; // the mark in the dialog
+let form = null; // the mark in the dialog; it has an id if it was saved before
 
-function openForm(mark, title, speedLabel) {
-  form = mark;
-  $("mark-title").textContent = title;
-  $("mark-speed-label").textContent = speedLabel;
+function openForm(mark) {
+  form = { ...mark };
+  const isTurn = mark.kind === "turn";
+  $("mark-title").textContent = `${mark.id ? "Edit" : "Save"} this ${isTurn ? "turn" : "speed"}`;
+  $("mark-speed-label").textContent = isTurn ? "Comfortable speed (mph)" : "Speed limit (mph)";
+  $("mark-name").placeholder = isTurn ? "Turn back towards the house" : "";
   $("mark-name").value = mark.name;
   $("mark-speed").value = mark.speed_mph;
-  $("turn-side").hidden = mark.kind !== "turn";
-  $("both-ways-row").hidden = mark.kind !== "speed";
-  $("both-ways").checked = false;
+  $("turn-side").hidden = !isTurn;
+  $("both-ways-row").hidden = isTurn;
+  $("both-ways").checked = mark.both_ways ?? false;
   $("mark-error").hidden = true;
   showSide();
   $("mark-dialog").showModal();
 }
-
-const openTurnForm = (mark) => openForm(mark, "Save this turn", "Comfortable speed (mph)");
 
 function openSpeedForm() {
   const path = draftPath();
   const row = open && draft.taps[0].row !== undefined ? open.rows[draft.taps[0].row] : null;
   const guess = row && (toMph(row.map) || toMph(row.car));
   endDraft();
-  openForm({ kind: "speed", name: row?.road.slice(0, 80) ?? "", path, speed_mph: guess || 35 }, "Save this speed", "Speed limit (mph)");
+  openForm({ kind: "speed", name: row?.road.slice(0, 80) ?? "", path, speed_mph: guess || 35 });
 }
 
 function showSide() {
@@ -380,10 +394,14 @@ $("mark-form").addEventListener("submit", async (event) => {
   $("mark-save").disabled = true;
   formError("");
   try {
-    marks.unshift(await api("marks", "POST", mark));
+    if (mark.id) {
+      Object.assign(marks.find((m) => m.id === mark.id), await api(`marks/${mark.id}`, "PUT", mark));
+    } else {
+      marks.unshift(await api("marks", "POST", mark));
+    }
     $("mark-dialog").close();
+    map.closePopup();
     showMarks();
-    showTab("marks");
   } catch (e) {
     formError(e instanceof TypeError ? "Can't reach the app. Check your connection." : e.message);
   } finally {

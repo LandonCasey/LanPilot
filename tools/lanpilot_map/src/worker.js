@@ -74,6 +74,12 @@ async function markRoutes(request, db, who, [id]) {
     await db.prepare("INSERT INTO marks (id, created_ms, enabled, mark) VALUES (?, ?, 1, ?)").bind(row.id, row.created_ms, JSON.stringify(mark)).run();
     return json({ ...row, ...mark }, 201);
   }
+  if (id !== undefined && method === "PUT") {
+    const mark = cleanMark(await readJson(request));
+    if (!mark) return fail(400, "Not a mark");
+    const { meta } = await db.prepare("UPDATE marks SET mark = ? WHERE id = ?").bind(JSON.stringify(mark), id).run();
+    return meta.changes ? json(mark) : fail(404, "Not found");
+  }
   if (id !== undefined && method === "PATCH") {
     const body = await readJson(request);
     if (typeof body?.enabled !== "boolean") return fail(400, "Not a change");
