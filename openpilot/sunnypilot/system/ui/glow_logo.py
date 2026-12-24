@@ -8,8 +8,8 @@ import raylib_nb as rl
 
 from openpilot.system.ui.lib.application import gui_app
 
-# a glow travelling around the zoompilot logo, prebuilt as a square sprite-sheet atlas
-ASSET = "../../sunnypilot/selfdrive/assets/images/spinner_zoompilot_glow.png"
+# a glow travelling around the LanPilot logo, prebuilt as a square sprite-sheet atlas
+ASSET = "../../sunnypilot/selfdrive/assets/images/spinner_lanpilot_glow.png"
 FRAMES = 75
 GRID = 9
 FPS = 30.0
