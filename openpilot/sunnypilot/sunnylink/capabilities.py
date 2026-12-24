@@ -18,6 +18,7 @@ from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE
+from openpilot.sunnypilot.lanpilot.family_mode import alpha_long_allowed
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.helpers import icbm_applicable
 
 
@@ -205,7 +206,7 @@ def generate_capabilities(params: Params | None = None) -> dict:
       caps["mazda_race_offered"] = race_offered(CP)
       caps["mazda_angle_eps"] = angle_eps_fitted(CP)
       if CP.alphaLongitudinalAvailable:
-        caps["has_longitudinal_control"] = params.get_bool("AlphaLongitudinalEnabled")
+        caps["has_longitudinal_control"] = alpha_long_allowed(params)
       else:
         caps["has_longitudinal_control"] = bool(CP.openpilotLongitudinalControl)
       # CP.steerControlType is the physical control mode (torque / angle / curvature).

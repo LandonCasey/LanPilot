@@ -13,6 +13,8 @@ from opendbc.sunnypilot.car.interfaces import has_bsm
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.display import OnroadBrightness
 from openpilot.selfdrive.ui.sunnypilot.ui_state_zp import UIStateZP
+from openpilot.sunnypilot.lanpilot import family_mode
+from openpilot.sunnypilot.lanpilot.family_mode import FamilyState
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_source
 from openpilot.sunnypilot.sunnylink.sunnylink_state import SunnylinkState
 from openpilot.system.ui.lib.application import gui_app
@@ -77,6 +79,8 @@ class UIStateSP(UIStateZP):
     self.enforce_torque_control: bool = False
     self.custom_torque_params: bool = False
     self.torque_override_enabled: bool = False
+    self.family_state = FamilyState.OFF
+    self._car_heard = self._car_fault = False
     self._sp_initialized: bool = False
     UIStateZP.__init__(self)
 
@@ -85,6 +89,8 @@ class UIStateSP(UIStateZP):
       self.sunnylink_state.start()
     else:
       self.sunnylink_state.stop()
+    self._car_heard = self.started and self.received_since_started("carState") and self.sm.valid["carState"]
+    self._car_fault = self.sm["carState"].accFaulted
     UIStateZP.update(self)
 
   def onroad_brightness_handle_alerts(self, _ui_state, alert):
@@ -172,6 +178,7 @@ class UIStateSP(UIStateZP):
     return "disengaged"
 
   def update_params(self) -> None:
+    self._update_family_mode()
     CP_SP_bytes = self.params.get("CarParamsSPPersistent")
     if CP_SP_bytes is not None:
       self.CP_SP = messaging.log_from_bytes(CP_SP_bytes, custom.CarParamsSP)
@@ -217,6 +224,11 @@ class UIStateSP(UIStateZP):
     if not self._sp_initialized:
       self._sp_initialized = True
       self.reset_onroad_sleep_timer()
+
+  def _update_family_mode(self) -> None:
+    family_mode.hold_settings(self.params)
+    # what update() saw is older than the flag read here: card puts the flag on file before it sends any carState
+    self.family_state = family_mode.read_state(self.params, self._car_heard, self._car_fault)
 
   def _enforce_constraints(self) -> None:
     CP = self.CP

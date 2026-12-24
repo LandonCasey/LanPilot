@@ -16,6 +16,7 @@ from openpilot.selfdrive.ui.sunnypilot.accelerator_link import LINK_MODE_TITLES,
   link_toggle_meaningful, standin_model
 from openpilot.selfdrive.ui.sunnypilot.model_info import (big_model_state, bundles_for_source, carrying_model, default_model_name,
                                                            model_cache_size_mb, queued_name, refresh_in_progress, refresh_model_list)
+from openpilot.sunnypilot.lanpilot import family_mode
 from openpilot.sunnypilot.jetlink_adapter import KEYS, MODES, PANEL_MODES
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.application import gui_app
@@ -114,6 +115,7 @@ class ModelsLayout(Widget):
     self.blendful_toggle = multiple_button_item_sp(tr("Lane Center Assist (Alpha)"), blendful_desc,
                                                    buttons=[tr("Off"), tr("On")], button_width=300,
                                                    callback=lambda i: ui_state.params.put_bool("Blendful", i == 1, block=True), inline=False)
+    self.blendful_toggle.action_item.set_enabled(lambda: not family_mode.holds("Blendful"))
 
     self.big_smoothing_toggle = multiple_button_item_sp(
       tr("smooth big model"),
