@@ -69,6 +69,9 @@ def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
 def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("NavigationEnabled")
 
+def route_recorder(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and params.get_bool("RouteRecorder")
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -190,6 +193,10 @@ procs += [
   PythonProcess("mapd_manager", "openpilot.sunnypilot.mapd.mapd_manager", always_run),
 
   PythonProcess("gps_fuser", "openpilot.sunnypilot.selfdrive.locationd.gps_fuser", only_onroad),
+
+  # LanPilot map app: records drives, and sends them with the car off
+  PythonProcess("route_recorder", "openpilot.sunnypilot.lanpilot.route_recorder", route_recorder),
+  PythonProcess("route_sync", "openpilot.sunnypilot.lanpilot.route_sync", only_offroad),
 ]
 procs = extend_procs(procs)
 

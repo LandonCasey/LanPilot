@@ -1,0 +1,122 @@
+import { identify } from "./access.js";
+import { cleanDrive, cleanMark, DRIVE_ID } from "./validate.js";
+
+const MAX_BODY = 2_500_000;
+const MAX_MARKS = 2000;
+
+const SECURITY_HEADERS = {
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+    "img-src 'self' data: https://tile.openstreetmap.org; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  // the map tile server asks for a referrer; it gets the app's address and never the page
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Content-Type-Options": "nosniff",
+  "X-Robots-Tag": "noindex",
+};
+
+const json = (body, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+const fail = (status, error) => json({ error }, status);
+
+async function readJson(request) {
+  if (Number(request.headers.get("Content-Length")) > MAX_BODY) return null;
+  const text = await request.text();
+  if (text.length > MAX_BODY) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+async function driveRoutes(request, db, who, [id, part]) {
+  const { method } = request;
+  if (id === undefined) {
+    if (method !== "GET" || who !== "owner") return fail(403, "Not allowed");
+    const { results } = await db.prepare(
+      "SELECT id, start_ms, duration_s, distance_m, car_limit_share, map_limit_share, turns FROM drives ORDER BY start_ms DESC LIMIT 500").all();
+    return json(results.map((d) => ({ ...d, turns: JSON.parse(d.turns) })));
+  }
+  if (!DRIVE_ID.test(id)) return fail(404, "Not found");
+
+  if (method === "PUT" && part === undefined && who === "device") {
+    const drive = cleanDrive(await readJson(request), id);
+    if (!drive) return fail(400, "Not a drive");
+    // the comma sends again when an answer was lost, so the same id replaces itself
+    await db.prepare(
+      "INSERT OR REPLACE INTO drives (id, start_ms, duration_s, distance_m, car_limit_share, map_limit_share, turns, track) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, drive.start_ms, drive.duration_s, drive.distance_m, drive.car_limit_share, drive.map_limit_share, JSON.stringify(drive.turns), drive.track).run();
+    return json({ ok: true }, 201);
+  }
+  if (who !== "owner") return fail(403, "Not allowed");
+  if (method === "GET" && part === "track") {
+    const row = await db.prepare("SELECT track FROM drives WHERE id = ?").bind(id).first();
+    return row ? json(row) : fail(404, "Not found");
+  }
+  if (method === "DELETE" && part === undefined) {
+    await db.prepare("DELETE FROM drives WHERE id = ?").bind(id).run();
+    return json({ ok: true });
+  }
+  return fail(405, "Not allowed");
+}
+
+async function markRoutes(request, db, who, [id]) {
+  if (who !== "owner") return fail(403, "Not allowed");
+  const { method } = request;
+  if (id === undefined && method === "GET") {
+    const { results } = await db.prepare("SELECT id, created_ms, enabled, mark FROM marks ORDER BY created_ms DESC").all();
+    return json(results.map(({ mark, enabled, ...rest }) => ({ ...rest, enabled: enabled === 1, ...JSON.parse(mark) })));
+  }
+  if (id === undefined && method === "POST") {
+    const mark = cleanMark(await readJson(request));
+    if (!mark) return fail(400, "Not a mark");
+    const { n } = await db.prepare("SELECT COUNT(*) AS n FROM marks").first();
+    if (n >= MAX_MARKS) return fail(409, "Too many marks");
+    const row = { id: crypto.randomUUID(), created_ms: Date.now(), enabled: true };
+    await db.prepare("INSERT INTO marks (id, created_ms, enabled, mark) VALUES (?, ?, 1, ?)").bind(row.id, row.created_ms, JSON.stringify(mark)).run();
+    return json({ ...row, ...mark }, 201);
+  }
+  if (id !== undefined && method === "PATCH") {
+    const body = await readJson(request);
+    if (typeof body?.enabled !== "boolean") return fail(400, "Not a change");
+    const { meta } = await db.prepare("UPDATE marks SET enabled = ? WHERE id = ?").bind(body.enabled ? 1 : 0, id).run();
+    return meta.changes ? json({ ok: true }) : fail(404, "Not found");
+  }
+  if (id !== undefined && method === "DELETE") {
+    await db.prepare("DELETE FROM marks WHERE id = ?").bind(id).run();
+    return json({ ok: true });
+  }
+  return fail(405, "Not allowed");
+}
+
+async function route(request, env) {
+  let who;
+  try {
+    who = await identify(request, env);
+  } catch (e) {
+    console.error("sign-in check failed", e);
+    return fail(503, "Could not check the sign-in");
+  }
+  if (!who) return fail(403, "Not signed in");
+
+  const url = new URL(request.url);
+  const [api, resource, ...rest] = url.pathname.split("/").slice(1);
+  if (api !== "api") {
+    return who === "owner" ? env.ASSETS.fetch(request) : fail(403, "Not allowed");
+  }
+  // a signed-in browser must not be made to change things by another site
+  if (who === "owner" && request.method !== "GET" && request.headers.get("Origin") !== url.origin) return fail(403, "Not allowed");
+  if (rest.length > 2) return fail(404, "Not found");
+
+  if (resource === "device" && request.method === "GET") return json({ ok: true });
+  if (resource === "drives") return driveRoutes(request, env.DB, who, rest);
+  if (resource === "marks" && rest.length < 2) return markRoutes(request, env.DB, who, rest);
+  return fail(404, "Not found");
+}
+
+export default {
+  async fetch(request, env) {
+    const answer = await route(request, env);
+    const response = new Response(answer.body, answer);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
+    return response;
+  },
+};

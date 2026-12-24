@@ -1,0 +1,4 @@
+node_modules/
+.wrangler/
+# holds your database id; copy it from wrangler.example.jsonc
+wrangler.jsonc
