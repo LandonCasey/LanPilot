@@ -8,6 +8,7 @@ from opendbc.car import structs
 from opendbc.sunnypilot.car.stock_ecu import StockEcuState
 from openpilot.cereal import custom
 from openpilot.common.params import Params
+from openpilot.sunnypilot.lanpilot import family_mode
 from openpilot.sunnypilot.selfdrive.car.race_read import RaceRead
 from openpilot.sunnypilot.selfdrive.car.stock_ecu_handback import StockEcuHandBackServer
 
@@ -89,6 +90,8 @@ class CardExt:
   """
 
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP, params: Params, sm, v_cruise_helper, CI) -> None:
+    # on file before the radar is silenced and before the first carState
+    family_mode.note_session(params, CP)
     self.sm = sm
     self.v_cruise_helper = v_cruise_helper
     # The stock ECU transition contract (opendbc/sunnypilot/car/stock_ecu.py): a controller that

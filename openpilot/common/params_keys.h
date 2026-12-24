@@ -305,6 +305,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"UsbGps", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"UsbGpsDistance", {PERSISTENT | BACKUP, INT, "0"}},
 
+    // Family mode (sunnypilot/lanpilot/family_mode.py). Not backed up: a backup must not switch it
+    {"FactoryCruiseReplaced", {PERSISTENT, BOOL, "0"}},  // alpha long silenced the radar, and the car has not been off since
+    {"FamilyMode", {PERSISTENT, BOOL, "0"}},
+    {"FamilyModeSaved", {PERSISTENT, JSON}},  // the settings it holds down, as they were
+
     // Speed Limit
     {"SpeedLimitAutoLower", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SpeedLimitMode", {PERSISTENT | BACKUP, INT, "1"}},

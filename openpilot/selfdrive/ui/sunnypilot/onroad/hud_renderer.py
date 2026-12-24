@@ -11,6 +11,7 @@ from openpilot.selfdrive.ui import UI_BORDER_SIZE
 from openpilot.selfdrive.ui.sunnypilot.onroad.blendful_zp import TorqueBarZP
 from openpilot.selfdrive.ui.sunnypilot.onroad.developer_ui import DeveloperUiRenderer, DeveloperUiState, get_bottom_dev_ui_offset
 from openpilot.selfdrive.ui.sunnypilot.onroad.confidence_ball import ConfidenceBallTizi
+from openpilot.selfdrive.ui.sunnypilot.onroad.family_mode import FamilyModeSign
 from openpilot.selfdrive.ui.sunnypilot.onroad.long_indicator import LongIndicatorTizi
 from openpilot.selfdrive.ui.sunnypilot.onroad.mark_prompt import MarkPrompt
 from openpilot.selfdrive.ui.sunnypilot.onroad.parking_guide import ParkingGuide
@@ -53,9 +54,10 @@ class HudRendererSP(HudRenderer):
     self._long_indicator = LongIndicatorTizi()
     self._confidence_ball = ConfidenceBallTizi()
     self._satellites = SatelliteIndicator()
+    self._family_mode = FamilyModeSign()
     self._mark_prompt = MarkPrompt()
     self._pass_prompt = PassPrompt()
-    self.parking_guide = ParkingGuide()
+    self._parking_guide = ParkingGuide()
 
     self.pcm_cruise_speed: bool = True
     self.show_icbm_status: bool = False
@@ -174,8 +176,13 @@ class HudRendererSP(HudRenderer):
     self._mark_prompt.render(rect)
     self._pass_prompt.may_show = not self._mark_prompt.showing
     self._pass_prompt.render(rect)
-    self.parking_guide.render(rect)
+    self._parking_guide.render(rect)
+    self._family_mode.render(rect)
     self.rocket_fuel.render(rect, ui_state.sm)
+
+  @property
+  def parking_guide(self) -> ParkingGuide:
+    return self._parking_guide
 
   def user_interacting(self) -> bool:
     return self._speed_assist_button.is_pressed

@@ -280,6 +280,7 @@ def hardware_thread(end_event, hw_queue) -> None:
 
       # Set ignition based on any panda connected
       onroad_conditions["ignition"] = get_ignition_state(pandaStates)
+      ext.car_off.update(onroad_conditions["ignition"], pandaStates)
 
       pandaState = pandaStates[0]
 

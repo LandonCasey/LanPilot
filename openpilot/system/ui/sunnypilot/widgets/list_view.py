@@ -9,6 +9,7 @@ import time
 
 import raylib_nb as rl
 from openpilot.common.params import Params
+from openpilot.sunnypilot.lanpilot import family_mode
 from openpilot.system.ui.lib.application import gui_app, MousePos, FontWeight, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.sunnypilot.widgets.toggle import ToggleSP
@@ -41,6 +42,19 @@ class ToggleActionSP(ToggleAction):
                callback: Callable[[bool], None] | None = None, param: str | None = None):
     ToggleAction.__init__(self, initial_state, width, enabled, callback)
     self.toggle = ToggleSP(initial_state=initial_state, callback=callback, param=param)
+    self._held = False
+
+  @property
+  def enabled(self):
+    return super().enabled and not family_mode.holds(self.toggle.param_key)
+
+  def _update_state(self):
+    super()._update_state()
+    # the toggle reads its param once: follow family mode turning it off and back on
+    held = family_mode.holds(self.toggle.param_key)
+    if held != self._held:
+      self._held = held
+      self.set_state(self.toggle.params.get_bool(self.toggle.param_key))
 
 
 class ButtonSP(Button):
@@ -140,6 +154,10 @@ class MultipleButtonActionSP(MultipleButtonAction):
     self._read_param()
     self._anim_x: float | None = None
     self.enabled_buttons: set[int] | None = None
+
+  @property
+  def enabled(self):
+    return super().enabled and not family_mode.holds(self.param_key)
 
   def set_enabled_buttons(self, indices: set[int] | None):
     self.enabled_buttons = indices
