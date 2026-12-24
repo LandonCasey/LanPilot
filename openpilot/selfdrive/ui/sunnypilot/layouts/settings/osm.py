@@ -24,7 +24,7 @@ from openpilot.system.ui.widgets.list_view import text_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 from openpilot.system.ui.sunnypilot.lib.utils import NoElideButtonAction
-from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP, toggle_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP, option_item_sp, toggle_item_sp
 from openpilot.system.ui.sunnypilot.widgets.tree_dialog import TreeFolder, TreeNode, TreeOptionDialog
 from openpilot.system.ui.sunnypilot.widgets.progress_bar import progress_item
 
@@ -61,7 +61,16 @@ class OSMLayout(Widget):
                                          + "Needs Record Routes. When off, drives are sent once parked, and only over unmetered Wi-Fi."),
                                       param="RouteLive")
 
-    self.items = [self._route_recorder, self._route_live,
+    self._usb_gps = toggle_item_sp(tr("Jetson GPS Receiver"),
+                                   tr("Uses a GPS receiver plugged into the Jetson for the map, turn names and recorded drives, and falls back "
+                                      + "to this device's own GPS. It never sets your speed. Needs the Jetson and this device on the same Wi-Fi. "
+                                      + "Applies the next time the car starts."),
+                                   param="UsbGps")
+    self._usb_gps_distance = option_item_sp(tr("GPS Receiver Distance"), "UsbGpsDistance", 0, 15,
+                                            tr("How far the receiver sits behind this device. Applies the next time the car starts."),
+                                            label_callback=lambda feet: tr("{} ft").format(feet), inline=True)
+
+    self.items = [self._route_recorder, self._route_live, self._usb_gps, self._usb_gps_distance,
                   self._mapd_version, self._delete_maps_btn, self._progress, self._update_btn, self._country_btn, self._state_btn]
 
   def _show_confirm(self, msg, confirm_text, func):

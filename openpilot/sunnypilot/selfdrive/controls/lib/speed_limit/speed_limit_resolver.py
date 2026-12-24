@@ -4,6 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import math
 import time
 
 import openpilot.cereal.messaging as messaging
@@ -51,6 +52,10 @@ class SpeedLimitResolver:
     self._auto = AutoSource()
 
     self._gps_location_service = get_gps_location_service(self.params)
+    # With the USB receiver on (sunnypilot/lanpilot/usb_gps.py), the map position can come from it alone.
+    # Map limits can change the speed, so they still need a recent fix from the device's own GPS.
+    self._needs_own_fix = self.params.get_bool("UsbGps") and self._gps_location_service != "gpsLocationExternal"
+    self._own_fix_t = -math.inf
     self.limit_solutions = {}  # Store for speed limit solutions from different sources
     self.distance_solutions = {}  # Store for distance to current speed limit start for different sources
 
@@ -135,6 +140,12 @@ class SpeedLimitResolver:
   def _process_map_data(self, sm: messaging.SubMaster) -> None:
     gps_data = sm[self._gps_location_service]
     map_data = sm['liveMapDataSP']
+
+    if self._needs_own_fix:
+      if gps_data.hasFix:
+        self._own_fix_t = sm.logMonoTime[self._gps_location_service] * 1e-9
+      if time.monotonic() - self._own_fix_t > LIMIT_MAX_MAP_DATA_AGE:
+        return
 
     gps_fix_age = time.monotonic() - gps_data.unixTimestampMillis * 1e-3
     if gps_fix_age > LIMIT_MAX_MAP_DATA_AGE:

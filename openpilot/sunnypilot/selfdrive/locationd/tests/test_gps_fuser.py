@@ -8,7 +8,7 @@ import math
 from types import SimpleNamespace
 
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.selfdrive.locationd.gps_fuser import EARTH_RADIUS, GPS_LATENCY, GpsFuser
+from openpilot.sunnypilot.selfdrive.locationd.gps_fuser import EARTH_RADIUS, GPS_LATENCY, GPS_TIMEOUT, USB_SERVICE, GpsFuser, pick_gps_service
 
 LAT0, LON0 = 39.0, -77.0
 LATENCY = GPS_LATENCY['gpsLocation']
@@ -71,3 +71,33 @@ class TestGpsFuser(OpenpilotTestCase):
                                                                   speedAccuracy=0.0, latitude=0.0, longitude=0.0))
     self.assertFalse(f.valid)
 
+  def test_receiver_behind_the_device(self):
+    behind = 4.0
+    f = GpsFuser()
+    t = 0.0
+    while t < 30:
+      t = round(t + 0.05, 2)
+      f.predict(t, 20.0, 0.0)
+      if round(t * 20) % 2 == 0:
+        f.update_gps(t, fix(0.0, 20.0 * (t - 0.1) - behind, h_acc=1.5), 0.1, behind)
+    north, east = position(f)
+    self.assertAlmostEqual(east, 20.0 * t, delta=0.5)
+    self.assertAlmostEqual(north, 0.0, delta=0.1)
+
+
+class TestPickGpsService(OpenpilotTestCase):
+  def sm(self, has_fix=True, valid=True, t=100.0):
+    class SM(dict):
+      pass
+    sm = SM({USB_SERVICE: SimpleNamespace(hasFix=has_fix)})
+    sm.valid, sm.logMonoTime = {USB_SERVICE: valid}, {USB_SERVICE: int(t * 1e9)}
+    return sm
+
+  def test_usb_receiver_only_while_it_has_a_fix(self):
+    self.assertEqual(pick_gps_service(self.sm(), 'gpsLocation', 100.5), USB_SERVICE)
+    self.assertEqual(pick_gps_service(self.sm(), 'gpsLocation', 100.1 + GPS_TIMEOUT), 'gpsLocation')
+    self.assertEqual(pick_gps_service(self.sm(has_fix=False), 'gpsLocation', 100.5), 'gpsLocation')
+    self.assertEqual(pick_gps_service(self.sm(valid=False), 'gpsLocation', 100.5), 'gpsLocation')
+
+  def test_a_device_with_its_own_ublox_is_unchanged(self):
+    self.assertEqual(pick_gps_service(self.sm(has_fix=False), USB_SERVICE, 500.0), USB_SERVICE)

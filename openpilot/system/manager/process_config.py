@@ -75,6 +75,10 @@ def route_recorder(started: bool, params: Params, CP: car.CarParams) -> bool:
 def route_live(started: bool, params: Params, CP: car.CarParams) -> bool:
   return route_recorder(started, params, CP) and params.get_bool("RouteLive")
 
+def usb_gps(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # with a u-blox of its own, the device already publishes gpsLocationExternal
+  return started and params.get_bool("UsbGps") and not ublox_available()
+
 def parking_guide(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("ParkingGuide")
 
@@ -199,6 +203,9 @@ procs += [
   PythonProcess("mapd_manager", "openpilot.sunnypilot.mapd.mapd_manager", always_run),
 
   PythonProcess("gps_fuser", "openpilot.sunnypilot.selfdrive.locationd.gps_fuser", only_onroad),
+
+  # A USB GPS receiver on the Jetson
+  PythonProcess("usb_gps", "openpilot.sunnypilot.lanpilot.usb_gps", usb_gps),
 
   # LanPilot map app: records drives, and sends them with the car off
   PythonProcess("route_recorder", "openpilot.sunnypilot.lanpilot.route_recorder", route_recorder),

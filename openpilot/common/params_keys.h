@@ -302,6 +302,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RoadNameToggle", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RouteLive", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RouteRecorder", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"UsbGps", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"UsbGpsDistance", {PERSISTENT | BACKUP, INT, "0"}},
 
     // Speed Limit
     {"SpeedLimitAutoLower", {PERSISTENT | BACKUP, BOOL, "0"}},
