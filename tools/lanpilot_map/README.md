@@ -45,14 +45,22 @@ Open the address on your phone and sign in. An empty map means it worked.
 
 1. In Cloudflare's Zero Trust dashboard, create a **service token**. Copy its Client ID and Client Secret, because the secret is shown only once.
 2. In the app's Access policies, add a second policy with the action **Service Auth** that includes that token.
-3. On the comma, over SSH:
+3. Put LanPilot on the comma if it isn't there yet. With the car off, over SSH:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/LandonCasey/LanPilot/develop/tools/lanpilot/install.sh | bash
+```
+
+   The earlier software is kept, and `bash /data/openpilot/tools/lanpilot/restore.sh` puts it back.
+
+4. Once it has restarted, over SSH again:
 
 ```sh
 cd /data/openpilot
 python -m openpilot.sunnypilot.lanpilot.setup_map_app
 ```
 
-4. On the comma's screen, open **Settings**, then **OSM**, and turn on **Record Routes**.
+5. On the comma's screen, open **Settings**, then **OSM**, and turn on **Record Routes**.
 
 After a drive, park within reach of an unmetered Wi-Fi network. The drive appears in the app a minute or two after the car is off.
 
