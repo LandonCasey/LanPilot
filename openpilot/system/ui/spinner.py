@@ -13,9 +13,10 @@ from openpilot.sunnypilot.system.ui.glow_logo import GlowLogo, mark_shown
 if gui_app.big_ui():
   PROGRESS_BAR_WIDTH = 1000
   PROGRESS_BAR_HEIGHT = 20
-  TEXTURE_SIZE = 360
-  WRAPPED_SPACING = 50
-  CENTERED_SPACING = 150
+  TEXTURE_SIZE = 720
+  # negative, because the logo's image is empty for its lowest 160 px
+  WRAPPED_SPACING = -60
+  CENTERED_SPACING = -30
 else:
   PROGRESS_BAR_WIDTH = 268
   PROGRESS_BAR_HEIGHT = 10
