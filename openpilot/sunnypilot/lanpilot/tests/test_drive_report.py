@@ -9,7 +9,7 @@ from openpilot.common.params import Params
 from openpilot.sunnypilot.lanpilot import drive_report
 from openpilot.sunnypilot.lanpilot.drive_report import HALF_WIDTH, MPH
 
-SECONDS = 5  # per file
+SECONDS = 6  # per file
 VIN = "SECRETVIN12345678"
 
 
@@ -96,10 +96,10 @@ def test_report_reads_a_drive(tmp_path, capsys):
   before = sorted(tmp_path.rglob("*"))
   drive_report.main(str(tmp_path))
   out = capsys.readouterr().out
-  assert "limit from car: 0.0m 45 @45, 0.2m 35 @45, 0.3m 45 @45\n" in out
+  assert "limit from car: 0.0m 45 @45, 0.3m 35 @45, 0.4m 45 @45\n" in out
   assert "limit from map: 0.0m 0 @45\n" in out
   assert "set speed: 0.0m 50 @45\n" in out
-  assert "camera sign message 0x53E: bus 2, 300 sent" in out
+  assert "camera sign message 0x53E: bus 2, 360 sent" in out
   assert "nav limit message 0x544: not on any bus" in out
   assert "maybe a limit: bus 2 0x53e byte 2 mph" in out and out.count("maybe a limit") == 1
   assert "turns 0.80 of what's asked, at the torque limit 100.0%" in out
