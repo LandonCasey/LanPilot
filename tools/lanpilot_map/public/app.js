@@ -243,11 +243,18 @@ async function loadMarks() {
 }
 
 const markSpot = (m) => m.at ?? m.path[Math.floor(m.path.length / 2)];
-const KIND_NAMES = { turn: "Turn", speed: "Speed section", stop: "Stop sign" };
+const KIND_NAMES = { turn: "Turn", speed: "Speed section", stop: "Stop sign", school: "School zone" };
+const alongRoad = (kind) => kind === "speed" || kind === "school";
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const SCHOOL_DAYS = [1, 2, 3, 4, 5];
+const MAX_WINDOWS = 6;
+const clock = (time) => new Date(`2000-01-01T${time}`).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const dayText = (days) => (days.join() === SCHOOL_DAYS.join() ? "Mon to Fri" : days.map((d) => DAYS[d - 1]).join(", "));
 
 function markPin(m) {
   const off = m.enabled ? "" : " off";
   if (m.kind === "speed") return pin(String(m.speed_mph), `sign${off}`, 34);
+  if (m.kind === "school") return pin(String(m.speed_mph), `school${off}`, 34);
   if (m.kind === "stop") return pin("STOP", `stop${off}`, 34);
   return pin(m.dir === "left" ? "↰" : "↱", `sign${off}`, 32);
 }
@@ -257,6 +264,10 @@ function markSummary(m) {
   if (m.kind === "turn") return `${m.dir === "left" ? "Left" : "Right"} turn at ${m.speed_mph} mph, heading ${compass(m.hdg)}`;
   let length = 0;
   for (let i = 1; i < m.path.length; i++) length += distance(m.path[i - 1], m.path[i]);
+  if (m.kind === "school") {
+    const hours = m.hours.map(([from, to]) => `${clock(from)} to ${clock(to)}`).join(", ");
+    return `${m.speed_mph} mph for ${miles(length)} mi, ${dayText(m.days)}, ${hours}`;
+  }
   const way = m.both_ways ? "both ways" : `heading ${compass(heading(m.path[0], m.path.at(-1)))}`;
   return `${m.speed_mph} mph for ${miles(length)} mi, ${way}`;
 }
@@ -280,7 +291,7 @@ function showMarks() {
   showTurns();
   markLayer.clearLayers();
   for (const m of marks) {
-    if (m.kind === "speed") {
+    if (alongRoad(m.kind)) {
       L.polyline(m.path, { color: "#1a1a1a", weight: 4, dashArray: "2 8", opacity: m.enabled ? 1 : 0.4, interactive: false }).addTo(markLayer);
     }
     L.marker(markSpot(m), { icon: markPin(m), zIndexOffset: 1000, title: m.name || markSummary(m), bubblingMouseEvents: true }).addTo(markLayer)
@@ -336,15 +347,16 @@ function draftPath() {
 
 function updateHint() {
   const n = draft.taps.length;
-  const steps = draft.kind === "speed"
-    ? ["Tap where this speed starts.", "Tap where it ends, in the direction you drive.", "Tap again to follow the road, or press Next."]
+  const steps = alongRoad(draft.kind)
+    ? [draft.kind === "school" ? "Tap where the school zone starts." : "Tap where this speed starts.",
+      draft.kind === "school" ? "Tap where it ends." : "Tap where it ends, in the direction you drive.", "Tap again to follow the road, or press Next."]
     : [draft.kind === "stop" ? "Tap where you stop." : "Tap the intersection.", "Now tap the road you arrive on."];
   $("hint-text").textContent = steps[Math.min(n, steps.length - 1)];
   $("hint-undo").hidden = n === 0;
-  $("hint-next").hidden = !(draft.kind === "speed" && n >= 2);
+  $("hint-next").hidden = !(alongRoad(draft.kind) && n >= 2);
 
   draftLayer.clearLayers();
-  if (n > 1 && draft.kind === "speed") L.polyline(draftPath(), { color: "#e6194b", weight: 6, interactive: false }).addTo(draftLayer);
+  if (n > 1 && alongRoad(draft.kind)) L.polyline(draftPath(), { color: "#e6194b", weight: 6, interactive: false }).addTo(draftLayer);
   for (const { at } of draft.taps) {
     L.circleMarker(at, { radius: 8, color: "#fff", weight: 3, fillColor: "#e6194b", fillOpacity: 1, interactive: false }).addTo(draftLayer);
   }
@@ -366,7 +378,7 @@ map.on("click", ({ latlng }) => {
   const snapped = near.meters < SNAP_METERS;
   draft.taps.push(snapped ? { at: [open.rows[near.index].lat, open.rows[near.index].lon], row: near.index } : { at });
 
-  if (draft.kind !== "speed" && draft.taps.length === 2) {
+  if (!alongRoad(draft.kind) && draft.taps.length === 2) {
     const [corner, road] = draft.taps;
     if (distance(corner.at, road.at) < 5) {
       draft.taps.pop();
@@ -394,27 +406,56 @@ function openForm(mark) {
   form = { ...mark };
   const isTurn = mark.kind === "turn";
   const isStop = mark.kind === "stop";
-  $("mark-title").textContent = `${mark.id ? "Edit" : "Save"} this ${isStop ? "stop sign" : mark.kind}`;
-  $("mark-speed-label").textContent = isTurn ? "Comfortable speed (mph)" : "Speed limit (mph)";
-  $("mark-name").placeholder = isTurn ? "Turn back towards the house" : isStop ? "Stop sign" : "";
+  const isSchool = mark.kind === "school";
+  $("mark-title").textContent = `${mark.id ? "Edit" : "Save"} this ${KIND_NAMES[mark.kind].toLowerCase()}`;
+  $("mark-speed-label").textContent = isTurn ? "Comfortable speed (mph)" : isSchool ? "School speed on the sign (mph)" : "Speed limit (mph)";
+  $("mark-name").placeholder = isTurn ? "Turn back towards the house" : isStop ? "Stop sign" : isSchool ? "School name" : "";
   $("mark-name").value = mark.name;
   $("mark-speed").value = mark.speed_mph ?? "";
   $("mark-speed").disabled = isStop; // so the empty box does not stop the form
   $("mark-speed-label").hidden = $("mark-stepper").hidden = isStop;
   $("turn-side").hidden = !isTurn;
-  $("both-ways-row").hidden = isTurn || isStop;
+  $("both-ways-row").hidden = mark.kind !== "speed";
+  $("school-days").hidden = $("school-hours").hidden = !isSchool;
+  showDays(mark.days ?? SCHOOL_DAYS);
+  $("hour-list").replaceChildren(); // a hidden empty time would stop the other forms
+  if (isSchool) for (const hours of mark.hours ?? [["", ""], ["", ""]]) addHours(hours);
   $("both-ways").checked = mark.both_ways ?? false;
   $("mark-error").hidden = true;
   showSide();
   $("mark-dialog").showModal();
 }
 
-function openSpeedForm() {
+function showDays(days) {
+  $("day-list").replaceChildren(...DAYS.map((name, i) =>
+    el("label", { className: "check" }, el("input", { type: "checkbox", value: i + 1, checked: days.includes(i + 1) }), name)));
+}
+
+function addHours([from, to]) {
+  const time = (label, value) => {
+    const input = el("input", { type: "time", required: true, value });
+    input.setAttribute("aria-label", label);
+    return input;
+  };
+  const remove = el("button", { type: "button", className: "small", textContent: "×" });
+  remove.setAttribute("aria-label", "Remove this time");
+  const row = el("div", { className: "hours" }, time("From", from), "to", time("Until", to), remove);
+  remove.addEventListener("click", () => { row.remove(); $("add-hours").hidden = false; });
+  $("hour-list").append(row);
+  $("add-hours").hidden = $("hour-list").children.length >= MAX_WINDOWS;
+}
+
+const formDays = () => [...$("day-list").querySelectorAll("input:checked")].map((box) => Number(box.value));
+const formHours = () => [...$("hour-list").children].map((row) => [...row.querySelectorAll("input")].map((input) => input.value));
+
+function openRoadForm() {
   const path = draftPath();
   const row = open && draft.taps[0].row !== undefined ? open.rows[draft.taps[0].row] : null;
+  const { kind } = draft;
   const guess = row && (toMph(row.map) || toMph(row.car));
   endDraft();
-  openForm({ kind: "speed", name: row?.road.slice(0, 80) ?? "", path, speed_mph: guess || 35 });
+  if (kind === "school") return openForm({ kind, name: "", path });
+  openForm({ kind, name: row?.road.slice(0, 80) ?? "", path, speed_mph: guess || 35 });
 }
 
 function showSide() {
@@ -438,6 +479,12 @@ $("mark-form").addEventListener("submit", async (event) => {
   const mark = { ...form, name: $("mark-name").value.trim() };
   if (mark.kind !== "stop") mark.speed_mph = Number($("mark-speed").value);
   if (mark.kind === "speed") mark.both_ways = $("both-ways").checked;
+  if (mark.kind === "school") {
+    Object.assign(mark, { days: formDays(), hours: formHours() });
+    if (!mark.days.length) return formError("Choose at least one day.");
+    if (!mark.hours.length) return formError("Add the hours on the sign.");
+    if (mark.hours.some(([from, to]) => from >= to)) return formError("Each time has to end after it starts.");
+  }
   $("mark-save").disabled = true;
   formError("");
   try {
@@ -487,7 +534,9 @@ on("add-turn", () => startDraft("turn"));
 on("add-stop", () => startDraft("stop"));
 on("hint-cancel", endDraft);
 on("hint-undo", () => { draft.taps.pop(); updateHint(); });
-on("hint-next", openSpeedForm);
+on("add-school", () => startDraft("school"));
+on("add-hours", () => addHours(["", ""]));
+on("hint-next", openRoadForm);
 on("slower", () => nudge(-5));
 on("faster", () => nudge(5));
 on("side-left", () => { form.dir = "left"; showSide(); });

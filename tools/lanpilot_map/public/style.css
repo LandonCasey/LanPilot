@@ -58,6 +58,7 @@ main { position: relative; }
 }
 .pin.sign { border: 3px solid #1a1a1a; border-radius: 6px; background: #fff; color: #1a1a1a; }
 .pin.stop { border: 2px solid #fff; border-radius: 0; background: #b3131b; color: #fff; font-size: 10px; box-shadow: none; clip-path: polygon(29% 0, 71% 0, 100% 29%, 100% 71%, 71% 100%, 29% 100%, 0 71%, 0 29%); }
+.pin.school { border: 3px solid #1a1a1a; border-radius: 6px; background: #ffe14d; color: #1a1a1a; }
 .pin.off { opacity: .5; }
 
 #legend { margin-bottom: 10px; }
@@ -149,3 +150,13 @@ input:not([type=checkbox]) { width: 100%; min-height: 46px; padding: 0 12px; bor
   .placing { grid-template-rows: auto minmax(0, 1fr) 0; }
   .placing #sheet { display: none; }
 }
+
+fieldset { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+fieldset[hidden] { display: none; }
+legend { margin-bottom: 6px; padding: 0; }
+.days { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#hour-list { display: grid; gap: 8px; }
+.hours { display: flex; align-items: center; gap: 6px; }
+.hours input:not([type=checkbox]) { flex: 1; min-width: 0; padding: 0 8px; }
+.hours input::-webkit-calendar-picker-indicator { margin: 0; padding: 0; width: 16px; }
+.hours button { flex: 0 0 40px; padding: 0; }
