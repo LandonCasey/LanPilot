@@ -55,7 +55,7 @@ class HudRendererSP(HudRenderer):
     self._satellites = SatelliteIndicator()
     self._mark_prompt = MarkPrompt()
     self._pass_prompt = PassPrompt()
-    self._parking_guide = ParkingGuide()
+    self.parking_guide = ParkingGuide()
 
     self.pcm_cruise_speed: bool = True
     self.show_icbm_status: bool = False
@@ -174,7 +174,7 @@ class HudRendererSP(HudRenderer):
     self._mark_prompt.render(rect)
     self._pass_prompt.may_show = not self._mark_prompt.showing
     self._pass_prompt.render(rect)
-    self._parking_guide.render(rect)
+    self.parking_guide.render(rect)
     self.rocket_fuel.render(rect, ui_state.sm)
 
   def user_interacting(self) -> bool:

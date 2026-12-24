@@ -20,7 +20,10 @@ It works from printed markers, so it does nothing anywhere they aren't. The save
    **Add More Markers**.
 6. Measure from the parked car to the wall on each side and in front, and enter those.
 
-The guide comes up by itself below 10 mph once it recognizes the markers. If a marker moves, save the spot again.
+The guide comes up by itself below 10 mph once it recognizes the markers. The camera picture switches to the wide
+camera with your spot drawn on the ground, and a view from above shows beside it. In the last few feet the spot on the
+ground slides under the car, so go by the view from above there. The drawing assumes a flat driveway: where yours
+slopes or bends, it will look a little off. If a marker moves, save the spot again.
 
 ## How it works
 

@@ -18,6 +18,7 @@ ASK_TIMEOUT = 10.0  # s
 class Status:
   t: float  # s, time.monotonic when the picture was taken
   place: Place | None = None  # of the comma, from the saved spot
+  tilt: tuple[float, float, float] = (0.0, 0.0, 0.0)  # with it: z, roll and pitch, as in pose.py
   in_view: int = 0  # markers
   saved: int = 0  # markers in the saved spot
   note: str = ""  # how the last request went: a key of the settings page's messages
@@ -59,8 +60,11 @@ def read_status() -> Status | None:
   try:
     if data is not None and data["place"] is not None:
       data["place"] = Place(**data["place"])
+    if data is not None:
+      z, roll, pitch = data["tilt"]
+      data["tilt"] = (z, roll, pitch)
     return Status(**data) if data is not None else None
-  except (TypeError, KeyError):
+  except (TypeError, KeyError, ValueError):
     return None
 
 

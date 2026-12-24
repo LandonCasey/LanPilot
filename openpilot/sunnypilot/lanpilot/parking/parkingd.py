@@ -162,7 +162,7 @@ class Parking:
         if len(self.looks) >= LOOKS_TO_SAVE:
           self._learn(self.asked, cameras, self.position(sm, now), now)
 
-    place = None
+    place, tilt = None, (0.0, 0.0, 0.0)
     if cameras is not None and self.spot is not None:
       last = self.pose if taken - self.pose_at < FORGET_POSE else None
       sights = [(cameras[name], tags) for name, tags in pictures if name in cameras]
@@ -172,7 +172,8 @@ class Parking:
       if pose is not None:
         self.pose, self.pose_at = pose, taken
         place = Place(float(pose[0]), float(pose[1]), float(pose[5]))
-    return Status(taken, place, in_view, len(self.spot.markers) if self.spot else 0, self.note, self.noted_at)
+        tilt = float(pose[2]), float(pose[3]), float(pose[4])
+    return Status(taken, place, tilt, in_view, len(self.spot.markers) if self.spot else 0, self.note, self.noted_at)
 
   def _learn(self, what: str, cameras: dict[str, Camera], home: tuple[float, float] | None, now: float) -> None:
     sights = [(cameras[name], tags) for name, tags in average(self.looks) if name in cameras]
@@ -183,7 +184,7 @@ class Parking:
     self.tell(note, now)
 
   def resting(self, now: float) -> Status:
-    return Status(now, None, 0, len(self.spot.markers) if self.spot else 0, self.note, self.noted_at)
+    return Status(now, saved=len(self.spot.markers) if self.spot else 0, note=self.note, noted_at=self.noted_at)
 
 
 def main():

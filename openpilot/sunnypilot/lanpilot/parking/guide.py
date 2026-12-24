@@ -20,6 +20,7 @@ CLOSE_TO_WALL = 0.30  # m
 WALLS_FROM = 6.0  # m to go; the walls are only known to be there beside the spot
 GOOD_SIDE, GOOD_ANGLE = 0.15, math.radians(3.0)
 WHEEL_HOLD = 20.0  # deg of steering wheel not worth mentioning
+WHEEL_HOLD_LINED_UP = 60.0  # the same with the car already lined up, so it does not nag about an inch
 
 
 @dataclass(frozen=True)
@@ -118,7 +119,7 @@ def advise(place: Place, walls: Walls, wheel_deg: float, steer_ratio: float, whe
     turn = curvature_to_wheel(curvature, steer_ratio, wheelbase) - wheel_deg  # positive is more to the left
     if abs(curvature) > TIGHTEST or (to_go < 1.5 and not lined_up and abs(place.y) > 2 * GOOD_SIDE):
       say = Say.TRY_AGAIN
-    elif abs(turn) <= WHEEL_HOLD:
+    elif abs(turn) <= (WHEEL_HOLD_LINED_UP if lined_up else WHEEL_HOLD):
       say = Say.STRAIGHT
     else:
       say = Say.LEFT if turn > 0 else Say.RIGHT

@@ -9,7 +9,8 @@ import pytest
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.sunnypilot.lanpilot.parking import board, spot
-from openpilot.sunnypilot.lanpilot.parking.guide import NOSE, Place, Say, Walls, advise, curvature_to_wheel, path_curvature, wheel_to_curvature
+from openpilot.sunnypilot.lanpilot.parking.ground import spot_fill, spot_lines, to_screen, wall_lines
+from openpilot.sunnypilot.lanpilot.parking.guide import LENGTH, NOSE, WIDTH, Place, Say, Walls, advise, curvature_to_wheel, path_curvature, wheel_to_curvature
 from openpilot.sunnypilot.lanpilot.parking.parkingd import LOOKS_TO_SAVE, Parking
 from openpilot.sunnypilot.lanpilot.parking.pose import find_pose, locate_marker
 from openpilot.sunnypilot.lanpilot.parking.spot import Spot, load_spot, save_spot
@@ -102,7 +103,8 @@ class TestGuide:
     assert Place(0, 0, 0).move(2.0, 0.1).y > 0
 
   @pytest.mark.parametrize("place,say", [
-    (Place(-8, 0, 0), Say.STRAIGHT), (Place(-8, 1.0, 0), Say.LEFT), (Place(-8, -1.0, 0), Say.RIGHT), (Place(-0.05, 0, 0), Say.STOP),
+    (Place(-8, 0, 0), Say.STRAIGHT), (Place(-8, 1.0, 0), Say.LEFT), (Place(-8, -1.0, 0), Say.RIGHT),
+    (Place(-3, 0.05, math.radians(-1)), Say.STRAIGHT), (Place(-0.05, 0, 0), Say.STOP),
     (Place(0.5, 0, 0), Say.BACK_UP), (Place(-1.0, 0.8, 0), Say.TRY_AGAIN), (Place(-3, 3.0, 0), Say.TRY_AGAIN)])
   def test_what_it_says(self, place, say):
     assert advise(place, Walls(), 0.0, **ELANTRA).say == say
@@ -125,6 +127,33 @@ class TestGuide:
     # out on the street there is no wall beside the car
     assert advise(Place(-10, -2.0, 0), walls, 0.0, **ELANTRA).wall is None
     assert Place(0, 0, 0).corners()[0][0] == pytest.approx(NOSE)
+
+
+class TestGround:
+  LEVEL = (0.0, 0.0, 0.0)
+
+  def screen(self, corners, place, tilt=LEVEL):
+    cam = camera("wide_road")
+    return to_screen(corners, place, tilt, 1.2, cam.intrinsics @ cam.from_car)
+
+  def test_the_spot_is_where_the_camera_would_see_it(self):
+    pose = pose_at(-9, 0.6, -4, z=0.05, pitch_deg=1.0)
+    corners = np.array([(NOSE, -WIDTH / 2, 1.2), (NOSE, WIDTH / 2, 1.2), (NOSE - LENGTH, WIDTH / 2, 1.2), (NOSE - LENGTH, -WIDTH / 2, 1.2)])
+    drawn = self.screen(spot_fill(), Place(*pose[[0, 1, 5]]), tuple(pose[2:5]))
+    assert drawn == pytest.approx(camera("wide_road").project(seen_from(pose, corners)), abs=0.1)
+
+  def test_it_slides_under_the_car_and_is_gone_once_parked(self):
+    far, near = (self.screen(spot_fill(), Place(x, 0, 0)) for x in (-9, -2))
+    assert far[:, 1].max() < near[:, 1].max()
+    assert np.isfinite(near).all() and len(near) == 4
+    assert len(self.screen(spot_fill(), Place(0.1, 0, 0))) == 0
+
+  def test_walls_are_drawn_only_where_there_are_any(self):
+    assert wall_lines(Walls()) == []
+    left, front = wall_lines(Walls(left=0.5, front=0.6))
+    assert max(y for _, y in left) == pytest.approx(-WIDTH / 2 - 0.5)
+    assert min(x for x, _ in front) == pytest.approx(NOSE + 0.6)
+    assert len(spot_lines()) == 4
 
 
 class FakeMaster(dict):
@@ -170,7 +199,7 @@ class TestSpot:
     assert board.take_ask(200.0) is None
 
   def test_status_round_trip(self, files):
-    status = board.Status(5.0, Place(1.0, 2.0, 3.0), 2, 3, "saved", 4.0)
+    status = board.Status(5.0, Place(1.0, 2.0, 3.0), (0.1, 0.2, 0.3), 2, 3, "saved", 4.0)
     board.write_status(status)
     assert board.read_status() == status
     board.status_path().write_text(json.dumps({"place": 3}))
