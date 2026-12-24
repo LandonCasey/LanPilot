@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-import os
 import raylib_nb as rl
-import select
 import sys
 
-from openpilot.common.spinner import FINISH
+from openpilot.common.spinner import FINISH, StdinLines
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.text import wrap_text
@@ -84,23 +82,6 @@ class Spinner(Widget):
         text_size = measure_text_cached(gui_app.font(), line, FONT_SIZE)
         rl.draw_text_ex(gui_app.font(), line, rl.Vector2(center.x - text_size.x / 2, y_pos + i * LINE_HEIGHT),
                         FONT_SIZE, 0.0, rl.WHITE)
-
-
-class StdinLines:
-  """Non-blocking read of whole lines. Reads the descriptor itself: select() can't see lines that sys.stdin has buffered."""
-
-  def __init__(self, fd: int):
-    self._fd = fd
-    self._partial = b""
-
-  def read(self) -> list[str]:
-    while select.select([self._fd], [], [], 0.0)[0]:
-      data = os.read(self._fd, 4096)
-      if not data:
-        break
-      self._partial += data
-    *lines, self._partial = self._partial.split(b"\n")
-    return [text for line in lines if (text := line.decode("utf8", "replace").strip())]
 
 
 def main():

@@ -298,7 +298,7 @@ class TestRealProcess:
 
 class TestSpinnerInput:
   def test_lines_written_together_are_all_seen(self):
-    from openpilot.system.ui.spinner import StdinLines
+    from openpilot.common.spinner import StdinLines
     r, w = os.pipe()
     try:
       stdin = StdinLines(r)
