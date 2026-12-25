@@ -13,4 +13,5 @@ LanPilot 2026-12-24
 * Satellite count while driving, and a notice if a drive had no GPS.
 * LanPilot logo at startup and on the home button.
 * LANLINK in the sidebar shows the map app connection.
+* If an update goes bad: docs/how-to/get-back.md on GitHub.
 * Built on zoompilot v2026.12.20.
