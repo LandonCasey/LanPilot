@@ -27,10 +27,12 @@ EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
 SYN_DROPPED = 3
 ABS_X = 0  # the left stick, on every controller
 BTN_SOUTH = 0x130  # only a gamepad has it, not a PlayStation controller's touchpad or motion sensors
+ABS_RY = 4  # the right stick, up and down
 ABS_Z, ABS_RZ = 2, 5  # the triggers, where the controller has its own driver
 BTN_TL2, BTN_TR2 = 0x138, 0x139  # the same, on controllers whose triggers are only buttons
 BTN_C = 0x132  # a real one has no such button. A generic driver just counts up, and then the triggers are these two:
 GENERIC_TRIGGERS = (0x136, 0x137)
+GENERIC_RIGHT_Y = ABS_RZ
 KEY_BYTES = 96
 
 DEADZONE = 0.05
@@ -43,13 +45,27 @@ def _read_ioctl(number: int, size: int) -> int:
 
 
 def shape(value: int, low: int, high: int) -> float:
-  """The stick as 1 for full left to -1 for full right, like actuators.torque."""
+  """A stick as 1 for full left or up to -1 for full right or down, like actuators.torque."""
   if high <= low:
     return 0.
   x = min(max(1 - 2 * (value - low) / (high - low), -1.), 1.)
   if abs(x) < DEADZONE:
     return 0.
   return EXPO * x ** 3 + (1 - EXPO) * x
+
+
+class Stick:
+  """In the middle until it reports."""
+
+  def __init__(self, code: int, low: int = 0, high: int = 0):
+    self.event = (EV_ABS, code)
+    self.low, self.high = low, high
+    self.reported = False
+    self.position = 0.
+
+  def report(self, value: int) -> None:
+    self.reported = True
+    self.position = shape(value, self.low, self.high)
 
 
 class Trigger:
@@ -76,8 +92,9 @@ class Gamepad:
       if not self._bit(keys, BTN_SOUTH) or not self._bit(axes, ABS_X):
         raise OSError(f"{path} is not a gamepad")
       self.triggers = self._find_triggers(keys, axes)
+      self.steering = self._stick(axes, ABS_X)
+      self.speed = self._stick(axes, GENERIC_RIGHT_Y if self._bit(keys, BTN_C) else ABS_RY)
       self.name = self._ioctl(0x06, 256).split(b"\0")[0].decode(errors="replace")
-      self._sync()
     except OSError:
       self.close()
       raise
@@ -101,28 +118,32 @@ class Gamepad:
       left, right = BTN_TL2, BTN_TR2
     return Trigger(EV_KEY, left), Trigger(EV_KEY, right)
 
+  def _stick(self, axes: bytes, code: int) -> Stick:
+    return Stick(code, *self._axis(code)[1:3]) if self._bit(axes, code) else Stick(code)
+
   def _axis(self, code: int) -> tuple[int, ...]:
     return ABS_INFO.unpack(self._ioctl(0x40 + code, ABS_INFO.size))
 
   def _sync(self) -> None:
-    """Where everything is now: events only tell what changes."""
-    self.x, self.low, self.high = self._axis(ABS_X)[:3]
+    """Where everything is now, after events were lost."""
     keys = self._ioctl(0x18, KEY_BYTES)
-    for trigger in self.triggers:
-      if trigger.reported:
-        kind, code = trigger.event
-        trigger.report(self._axis(code)[0] if kind == EV_ABS else self._bit(keys, code))
+    for control in self.controls:
+      if control.reported:
+        kind, code = control.event
+        control.report(self._axis(code)[0] if kind == EV_ABS else self._bit(keys, code))
+
+  @property
+  def controls(self) -> tuple[Stick | Trigger, ...]:
+    return (self.steering, self.speed, *self.triggers)
 
   def handle(self, data: bytes) -> bool:
     """False if the kernel dropped events."""
     for _, _, kind, code, value in EVENT.iter_unpack(data):
       if (kind, code) == (EV_SYN, SYN_DROPPED):
         return False
-      if (kind, code) == (EV_ABS, ABS_X):
-        self.x = value
-      for trigger in self.triggers:
-        if trigger.event == (kind, code):
-          trigger.report(value)
+      for control in self.controls:
+        if control.event == (kind, code):
+          control.report(value)
     return True
 
   @property
@@ -139,10 +160,6 @@ class Gamepad:
         raise OSError("the controller is gone")
       if not self.handle(data):
         self._sync()
-
-  @property
-  def steer(self) -> float:
-    return shape(self.x, self.low, self.high)
 
   def close(self) -> None:
     os.close(self.fd)
@@ -183,7 +200,7 @@ class Reader:
 def make_message(pad: Gamepad | None):
   msg = messaging.new_message("testJoystick")
   msg.valid = pad is not None
-  msg.testJoystick.axes = [0., pad.steer if pad is not None else 0.]  # gas and brake, steering
+  msg.testJoystick.axes = [pad.speed.position, pad.steering.position] if pad is not None else [0., 0.]
   msg.testJoystick.buttons = [pad is not None and pad.held]
   return msg
 
@@ -196,7 +213,7 @@ def check() -> None:
       print("no controller found")
     else:
       left, right = ("pulled" if trigger.pulled else "released" for trigger in pad.triggers)
-      print(f"{pad.name}: steer {pad.steer:+.2f}, left trigger {left}, right trigger {right}")
+      print(f"{pad.name}: steer {pad.steering.position:+.2f}, speed {pad.speed.position:+.2f}, left trigger {left}, right trigger {right}")
     time.sleep(0.25)
 
 

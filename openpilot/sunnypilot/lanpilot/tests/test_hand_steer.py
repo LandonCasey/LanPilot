@@ -7,18 +7,20 @@ import openpilot.cereal.messaging as messaging
 from opendbc.car import gen_empty_fingerprint, structs
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.hyundai.values import CAR
-from openpilot.cereal import custom
+from openpilot.cereal import custom, log
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.car.helpers import convert_to_capnp
+from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.sunnypilot.lanpilot import hand_steer
-from openpilot.sunnypilot.lanpilot.gamepad import (ABS_X, ABS_Z, ABS_RZ, BTN_C, BTN_TL2, BTN_TR2, EV_ABS, EV_KEY, EV_SYN, EVENT, GENERIC_TRIGGERS,
-                                                   KEY_BYTES, SYN_DROPPED, Gamepad, Reader, Trigger, make_message, shape)
-from openpilot.sunnypilot.lanpilot.hand_steer import MAX_AGE, MAX_SPEED, PAD_SERVICE, STATE_SERVICE, State, guard
+from openpilot.sunnypilot.lanpilot.gamepad import (ABS_RY, ABS_X, ABS_Z, ABS_RZ, BTN_C, BTN_TL2, BTN_TR2, EV_ABS, EV_KEY, EV_SYN, EVENT, GENERIC_TRIGGERS,
+                                                   KEY_BYTES, SYN_DROPPED, Gamepad, Reader, Stick, Trigger, make_message, shape)
+from openpilot.sunnypilot.lanpilot.hand_steer import CRAWL_SPEED, END_SPEED, MAX_AGE, MAX_SPEED, PAD_SERVICE, STATE_SERVICE, State, cruise_events, guard
 from openpilot.sunnypilot.mads.tests.mads_harness import car_state, make_mads
 
+EventName = log.OnroadEvent.EventName
 EventNameSP = custom.OnroadEventSP.EventName
 MADS_STATE = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
 
@@ -34,11 +36,11 @@ class Sent:
 class Drive:
   """controlsd itself for this car, fed by hand. With `follow`, MADS turns off when it is told to, as in selfdrived."""
 
-  def __init__(self, follow=True):
+  def __init__(self, follow=True, alpha_long=False):
     from openpilot.selfdrive.controls.controlsd import Controls
     CI = interfaces[CAR.HYUNDAI_ELANTRA_HEV_2021]
-    CP = CI.get_params(CAR.HYUNDAI_ELANTRA_HEV_2021, gen_empty_fingerprint(), [], False, False, False)
-    CP_SP = CI.get_params_sp(CP, CAR.HYUNDAI_ELANTRA_HEV_2021, gen_empty_fingerprint(), [], False, False, False)
+    CP = CI.get_params(CAR.HYUNDAI_ELANTRA_HEV_2021, gen_empty_fingerprint(), [], alpha_long, False, False)
+    CP_SP = CI.get_params_sp(CP, CAR.HYUNDAI_ELANTRA_HEV_2021, gen_empty_fingerprint(), [], alpha_long, False, False)
     self.car = CI(CP, CP_SP)
     params = Params()
     params.put("CarParams", CP.to_bytes(), block=True)
@@ -51,10 +53,13 @@ class Drive:
     self.t = 100.
     self.mads = True
     self.cruise = False
+    self.crawl = 0.  # the right stick
     self.stick, self.held, self.plugged_in, self.sending = 0., False, True, True
     self.hand_on_wheel = False
     self.mph = 2.
     self.wheel_mph: float | None = None  # when it differs from the filtered speed
+    self.accel = 0.  # of the car
+    self.plan = 2.  # what openpilot's own planner wants
     self.step(2)
 
   def message(self, service, fill=None, valid=True):
@@ -85,10 +90,12 @@ class Drive:
       messages = [self.message("carState", fill_car), self.message("selfdriveStateSP", fill_mads),
                   self.message("selfdriveState", lambda ss: setattr(ss, "enabled", self.cruise)),
                   self.message("vehicleParameters", fill_vehicle),
+                  self.message("longitudinalPlan", lambda lp: setattr(lp, "aTarget", self.plan)),
                   # lane keeping wants to turn right all the time
                   self.message("modelV2", lambda m: setattr(m.action, "desiredCurvature", 0.05))]
       if self.sending:
-        pad = SimpleNamespace(steer=self.stick, held=self.held) if self.plugged_in else None
+        pad = SimpleNamespace(steering=SimpleNamespace(position=self.stick), speed=SimpleNamespace(position=self.crawl),
+                              held=self.held) if self.plugged_in else None
         messages.append(make_message(pad).as_reader())
       self.controls.sm.update_msgs(self.t, messages)
       self.CC, log = self.controls.state_control()
@@ -103,6 +110,16 @@ class Drive:
     self.step()
     self.held, self.stick = True, stick
     return self.step()
+
+  def roll(self, seconds, hill=0.):
+    """The car follows the command with a lag, on a hill that pushes it by so many m/s^2. Returns the speeds."""
+    speeds = []
+    for _ in range(round(seconds / DT_CTRL)):
+      self.step()
+      self.accel += (self.CC.actuators.accel * self.CC.longActive - self.accel) * DT_CTRL / 0.3
+      self.mph = max(self.mph + (self.accel + hill) * DT_CTRL * CV.MS_TO_MPH, 0.)
+      speeds.append(self.mph)
+    return speeds
 
   @property
   def state(self):
@@ -229,13 +246,13 @@ class TestLosingIt:
     drive.step(5)
     assert drive.state == State.off and drive.controls.pm.last[STATE_SERVICE].customReserved18.state == State.off
 
-  def test_cruise_turned_on(self, drive):
+  def test_the_cars_own_cruise_turned_on(self, drive):
     drive.follow = False
     drive.hold()
     drive.cruise = True
     assert drive.step().torque == 0 and drive.state == State.ended
 
-  @pytest.mark.parametrize("state, off", [(State.ended, True), (State.steering, False), (State.ready, False)])
+  @pytest.mark.parametrize("state, off", [(State.ended, True), (State.stopping, True), (State.steering, False), (State.ready, False)])
   def test_mads_turns_off_when_it_ends(self, mocker, state, off):
     with OpenpilotPrefix():
       mads, sd = make_mads(mocker, "hyundai", True)
@@ -245,12 +262,116 @@ class TestLosingIt:
       assert sd.events_sp.has(EventNameSP.manualSteeringRequired) == off
 
 
+@pytest.fixture
+def crawl():
+  """Alpha longitudinal, standing, triggers pulled first and cruise after."""
+  with OpenpilotPrefix():
+    drive = Drive(alpha_long=True)
+    drive.mph = 0.
+    drive.hold(0.)
+    drive.cruise = True
+    drive.roll(1)
+    yield drive
+
+
+CRAWL_MPH = CRAWL_SPEED * CV.MS_TO_MPH
+
+
+class TestGasAndBrakes:
+  def test_it_stays_stopped_until_the_stick_goes_up(self, crawl):
+    assert max(crawl.roll(5)) == 0  # with a planner that wants to go
+    assert crawl.CC.actuators.accel <= -1.9 and crawl.CC.actuators.longControlState == "stopping"
+
+  def test_up_crawls_and_the_middle_stops(self, crawl):
+    crawl.crawl = 1.
+    speeds = crawl.roll(12)
+    assert max(speeds) < CRAWL_MPH + 0.2 and speeds[-1] == pytest.approx(CRAWL_MPH, abs=0.2)
+    crawl.crawl = 0.3
+    assert 1 < crawl.roll(8)[-1] < 2
+    crawl.crawl = 0.
+    assert crawl.roll(5)[-1] == 0
+
+  def test_down_stops_sooner(self, crawl):
+    way = {}
+    for stick in (0., -1.):
+      crawl.crawl = 1.
+      crawl.roll(12)
+      crawl.crawl = stick
+      way[stick] = sum(crawl.roll(6)) * CV.MPH_TO_MS * DT_CTRL
+      assert crawl.mph == 0
+    assert way[-1.] < 0.8 * way[0.] < 2  # m
+
+  @pytest.mark.parametrize("lose", ["trigger", "unplugged", "dead", "setting", "hand on the wheel", "mads", "distracted"])
+  def test_losing_it_stops_the_car_and_holds_it(self, crawl, lose):
+    crawl.crawl = 1.
+    crawl.roll(12)
+    if lose == "trigger":
+      crawl.held = False
+    elif lose == "unplugged":
+      crawl.plugged_in = False
+    elif lose == "dead":
+      crawl.sending = False
+    elif lose == "setting":
+      crawl.controls.hand_steer.allowed = False
+    elif lose == "hand on the wheel":
+      crawl.hand_on_wheel = True
+    elif lose == "mads":
+      crawl.mads = False
+    else:
+      crawl.controls.sm.data["driverMonitoringState"] = crawl.message(
+        "driverMonitoringState", lambda dm: setattr(dm, "noResponseForceDecel", True)).driverMonitoringState
+    speeds = crawl.roll(5)
+    assert sum(speeds) * CV.MPH_TO_MS * DT_CTRL < 1.5  # m
+    # and nothing coming back moves it again, least of all the planner
+    crawl.hand_on_wheel, crawl.plugged_in, crawl.sending, crawl.mads = False, True, True, True
+    assert max(crawl.roll(5)) < 0.1
+
+  def test_no_gas_above_the_crawl_at_any_speed(self, crawl):
+    crawl.follow = False
+    crawl.crawl = 1.
+    crawl.roll(3)
+    for tenth in range(26, 800):
+      crawl.mph = tenth / 10
+      assert crawl.step().CC.actuators.accel <= 0
+      assert crawl.torque == 0 or crawl.mph < 3.7
+    assert crawl.state == State.stopping
+
+  def test_a_steep_hill_ends_it_below_the_limit(self, crawl):
+    crawl.crawl = 1.
+    crawl.roll(8)
+    assert max(crawl.roll(10, hill=0.8)) < 4  # an 8 % grade
+
+  def test_the_foot_brake_hands_over_and_steering_goes_on(self, crawl):
+    crawl.crawl = 1.
+    crawl.roll(5)
+    crawl.cruise = False
+    crawl.step()
+    assert not crawl.controls.hand_steer.drives_speed and crawl.state == State.steering and crawl.CC.actuators.accel == 0
+
+  def test_cruise_off_ends_a_stop(self, crawl):
+    crawl.plugged_in = False
+    crawl.step()
+    assert crawl.state == State.stopping
+    crawl.cruise = False
+    crawl.step(3)
+    assert crawl.state == State.off and not crawl.controls.hand_steer.drives_speed
+
+  @pytest.mark.parametrize("state, v, gas, kept, cancelled", [
+    (State.ready, 0., False, False, False), (State.ready, 5., False, True, False), (State.waiting, 0., False, True, False),
+    (State.stopping, 1., False, True, False), (State.stopping, 1., True, True, True)])
+  def test_what_selfdrived_does_with_cruise(self, crawl, state, v, gas, kept, cancelled):
+    events = Events()
+    events.add(EventName.buttonEnable)
+    cruise_events(events, crawl.controls.CP, structs.CarState(vEgo=v, gasPressed=gas), TestCard.sm(state))
+    assert events.has(EventName.buttonEnable) == kept and events.has(EventName.buttonCancel) == cancelled
+
+
 class TestCard:
   """The second check, on the way to the car."""
 
   @staticmethod
-  def sm(state, age=0):
-    msg = custom.CustomReserved18.new_message(state=state)
+  def sm(state, age=0, drives_speed=False):
+    msg = custom.CustomReserved18.new_message(state=state, drivesSpeed=drives_speed)
 
     class SM(dict):
       frame = 100
@@ -272,6 +393,15 @@ class TestCard:
     assert guard(self.command(), fast, self.sm(State.ready)).latActive
     assert guard(self.command(), fast, self.sm(State.steering, age=MAX_AGE + 1)).latActive
 
+  def test_it_stops_gas_too(self, drive):
+    CC = self.command().as_builder()
+    for accel, sent in ((0.5, 0.), (-1., -1.)):
+      CC.actuators.accel = accel
+      fast = structs.CarState(vEgo=END_SPEED + 0.01, vEgoRaw=0.)
+      assert guard(CC.as_reader(), fast, self.sm(State.waiting, drives_speed=True)).actuators.accel == sent
+    CC.actuators.accel = 0.5
+    assert guard(CC.as_reader(), fast, self.sm(State.ready)).actuators.accel == 0.5
+
   def test_the_car_is_sent_nothing_in_the_same_frame(self, drive):
     drive.hold()
     drive.car.update([])  # the car's messages, all zero
@@ -290,7 +420,8 @@ class TestGamepad:
   @staticmethod
   def pad():
     pad = Gamepad.__new__(Gamepad)
-    pad.name, pad.x, pad.low, pad.high = "test", 128, 0, 255
+    pad.name = "test"
+    pad.steering, pad.speed = Stick(ABS_X, 0, 255), Stick(ABS_RY, 0, 255)
     pad.triggers = Trigger(EV_ABS, ABS_Z, 0, 255), Trigger(EV_ABS, ABS_RZ, 0, 255)
     return pad
 
@@ -301,10 +432,19 @@ class TestGamepad:
   def test_events(self):
     pad = self.pad()
     assert pad.handle(self.events((EV_ABS, ABS_X, 0), (EV_ABS, ABS_Z, 255), (EV_ABS, ABS_RZ, 255), (EV_SYN, 0, 0)))
-    assert pad.steer == 1 and pad.held
+    assert pad.steering.position == 1 and pad.held
     assert pad.handle(self.events((EV_ABS, ABS_X, 255), (EV_ABS, ABS_RZ, 0), (EV_ABS, ABS_X + 1, 0)))
-    assert pad.steer == -1 and not pad.held
+    assert pad.steering.position == -1 and not pad.held
+    assert pad.handle(self.events((EV_ABS, ABS_RY, 0)))
+    assert pad.speed.position == 1  # up
     assert not pad.handle(self.events((EV_SYN, SYN_DROPPED, 0)))
+
+  def test_a_stick_that_has_not_reported_is_in_the_middle(self):
+    pad = self.pad()
+    pad._axis = lambda code: (0, 0, 255, 0, 0, 0)  # which would be full left and full up
+    pad._ioctl = lambda number, size: bytes(size)
+    pad._sync()
+    assert pad.steering.position == pad.speed.position == 0
 
   @pytest.mark.parametrize("low, high", [(0, 255), (0, 1023), (-32768, 32767)])
   def test_both_triggers_have_to_be_pulled(self, low, high):
@@ -350,7 +490,7 @@ class TestGamepad:
   def test_unplugged_and_plugged_in_again(self):
     class Pad:
       name = "test"
-      steer, held = 0.5, True
+      steering, speed, held = SimpleNamespace(position=0.5), SimpleNamespace(position=-1.), True
       gone = False
 
       def update(self):
@@ -365,7 +505,7 @@ class TestGamepad:
     reader = Reader(find=lambda: pads.pop(0), now=lambda: now[0])
     assert reader.update() is first
     msg = make_message(first)
-    assert msg.valid and list(msg.testJoystick.axes) == [0, 0.5] and list(msg.testJoystick.buttons) == [True]
+    assert msg.valid and list(msg.testJoystick.axes) == [-1, 0.5] and list(msg.testJoystick.buttons) == [True]
     first.gone = True
     assert reader.update() is None
     assert not make_message(None).valid and list(make_message(None).testJoystick.buttons) == [False]

@@ -237,7 +237,7 @@ class ModularAssistiveDrivingSystem:
         self.events_sp.zp.add(EventNameZP.silentPedalPressed)
 
     # the game controller lost the steering: all of it goes off, so that lane keeping doesn't take over on its own
-    if self.enabled and self.selfdrive.sm[hand_steer.STATE_SERVICE].state == hand_steer.State.ended:
+    if self.enabled and self.selfdrive.sm[hand_steer.STATE_SERVICE].state in (hand_steer.State.ended, hand_steer.State.stopping):
       self.events_sp.add(EventNameSP.manualSteeringRequired)
 
     self.update_stock_lkas()

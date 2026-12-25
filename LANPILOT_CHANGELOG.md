@@ -8,6 +8,7 @@ LanPilot 2026-12-24
   * Jetson GPS Receiver: use a USB GPS on the Jetson.
   * Record Routes: save drives to your map app.
 * Controller steering now needs both triggers pulled.
+* Controller: right stick crawls and stops (alpha long only).
 * If an update goes bad: docs/how-to/get-back.md on GitHub.
 * Family Mode: turns off alpha longitudinal and LanPilot extras.
 * Turns and stop signs from the map app show while driving.
