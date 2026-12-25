@@ -259,6 +259,46 @@ class TestCruiseArbiterNonPcm:
     self.frame(45, 45, has_limit=False)
     assert self.arb.state == SpeedLimitAssistState.active
 
+  def blank(self, cluster_mph, last_limit_mph, seconds):
+    """No source shows a limit; the resolver still publishes the last one it had."""
+    lp = self._lp(last_limit_mph)
+    lp.speedLimit.resolver.speedLimit = 0.
+    self.arb.update_limit(lp)
+    for _ in range(int(seconds / DT_CTRL)):
+      self.v_cruise_kph = self.arb.step(car_struct.CarState(), True, self.v_cruise_kph, cluster_mph * CV.MPH_TO_KPH)
+
+  def confirm_45(self):
+    self.go_pre_active(cluster_mph=55, limit_mph=45)
+    self.press(ButtonType.decelCruise, 55, 45)
+    self.settle_dial(55, 45)
+    assert self.arb.state == SpeedLimitAssistState.active
+
+  def test_blank_sign_keeps_the_confirmed_limit(self):
+    """A sign reading that blanks and comes back is not a new limit: no prompt opens, so none can
+    time out and let the car speed back up."""
+    self.confirm_45()
+    for seconds in (3., ARBITER_PROMPT_PERIOD + 3.):
+      self.blank(55, 45, seconds)
+      assert self.arb.state == SpeedLimitAssistState.active
+      assert abs(self.arb.v_cap - 45 * self.MPH) < 0.1
+      self.frame(55, 45)
+      assert self.arb.state == SpeedLimitAssistState.active
+
+  def test_new_limit_after_a_blank_still_prompts(self):
+    self.confirm_45()
+    self.blank(55, 45, 3.)
+    self.frame(55, 35)
+    assert self.arb.state == SpeedLimitAssistState.preActive
+
+  def test_blank_sign_does_not_reopen_a_dismissed_limit(self):
+    self.confirm_45()
+    self.press(ButtonType.accelCruise, 55, 45)
+    assert self.arb.state == SpeedLimitAssistState.inactive
+    self.settle_dial(56, 45)
+    self.blank(56, 45, 3.)
+    self.frame(56, 45)
+    assert self.arb.state == SpeedLimitAssistState.inactive
+
   def test_prompt_freezes_cap_out_of_session(self):
     """A limit change mid-session prompts and freezes the plan cap at the old session
     target until answered; a decline releases it."""

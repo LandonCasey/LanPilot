@@ -10,6 +10,7 @@ LanPilot 2026-12-24
 * Family Mode: turns off alpha longitudinal and LanPilot extras.
 * Turns and stop signs from the map app show while driving.
 * School zone speeds can be ignored outside school hours.
+* Speed assist keeps an accepted limit if the sign blanks.
 * Satellite count while driving, and a notice if a drive had no GPS.
 * LanPilot logo at startup and on the home button.
 * LANLINK in the sidebar shows the map app connection.
