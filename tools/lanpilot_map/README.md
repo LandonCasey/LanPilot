@@ -6,6 +6,7 @@ The comma sends finished drives to the app, and reads back your marks:
 
 - **Turns and stop signs** only show on its screen. They never steer, brake or set a speed. A turn's **Chime** box, off, leaves only the message.
 - **Speeds** count as the posted limit on that road, in place of OpenStreetMap's. Speed Limit on the comma decides what follows: a sign, a warning, or Assist. A wrong number becomes a wrong limit, so copy it from the sign.
+  Tap the road wherever the sign changes to give each stretch its own limit. **Edit** on a saved speed can split it later.
 - **School zones** make speed assist ignore the school speed outside the hours you enter.
 
 Speeds and school zones are read when the car starts, and Family Mode ignores them. Each needs its update on the comma.

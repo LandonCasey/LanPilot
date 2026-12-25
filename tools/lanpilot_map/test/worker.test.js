@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { after, before, test } from "node:test";
-import { covers, decodeTrack, heading, limitKind, mergeTurns, MPH, nearest, pathAlong, roadRuns, runs, speedKind } from "../public/geo.js";
+import { covers, cutPath, decodeTrack, distance, heading, limitKind, markedAlong, mergeTurns, MPH, nearest, pathAlong, pathLength, roadRuns, runs, speedKind, spotOn } from "../public/geo.js";
 import { cleanMark } from "../src/validate.js";
 import { deviceToken, ownerToken, start, strangerToken, token } from "./harness.js";
 
@@ -219,4 +219,55 @@ test("a school zone needs real hours and days", () => {
     { path: [[39, -98]] }, { speed_mph: 0 },
   ];
   for (const change of wrong) assert.equal(cleanMark({ ...schoolMark, ...change }), null, JSON.stringify(change));
+});
+
+test("a cut road's pieces meet exactly and keep its whole length", () => {
+  const path = [[39, -98], [39.005, -98], [39.005, -98], [39.005, -97.99], [39.01, -97.99]];
+  const { along, away } = spotOn(path, [39.0051, -97.995]);
+  assert.ok(away > 10 && away < 12);
+  const pieces = cutPath(path, [200, along, pathLength(path) - 100]);
+  assert.equal(pieces.length, 4);
+  for (let i = 1; i < pieces.length; i++) assert.deepEqual(pieces[i][0], pieces[i - 1].at(-1));
+  assert.deepEqual([pieces[0][0], pieces.at(-1).at(-1)], [path[0], path.at(-1)]);
+  assert.ok(Math.abs(pathLength(pieces[0]) - 200) < 0.2);
+  assert.ok(distance(pieces[1].at(-1), [39.005, -97.995]) < 0.2);
+  assert.ok(Math.abs(pieces.reduce((sum, p) => sum + pathLength(p), 0) - pathLength(path)) < 0.5);
+  assert.deepEqual(cutPath(path, []), [path]);
+});
+
+test("the part of a road without a mark is found", () => {
+  const rows = Array.from({ length: 200 }, (_, i) => ({ lat: 39 + i * 0.0002, lon: -98 }));
+  const path = pathAlong(rows, 0, 199);
+  const [a, b, c] = cutPath(path, [1000, 2500]);
+  const mark = (path, speed_mph) => ({ kind: "speed", path, speed_mph, both_ways: false });
+  const run = { from: 0, to: 199 };
+  assert.deepEqual(markedAlong(rows, run, [turnMark, mark([[10, 0], [10.1, 0]], 30)]), { found: [], gap: run });
+  assert.deepEqual(markedAlong(rows, run, [mark(c, 55), mark(a, 35), mark(b, 45)]).found.map((m) => m.speed_mph), [35, 45, 55]);
+  assert.equal(markedAlong(rows, run, [mark(a, 35), mark(b, 45), mark(c, 55)]).gap, null);
+  const { gap } = markedAlong(rows, run, [mark(a, 35), mark(c, 55)]);
+  assert.ok(distance(path[gap.from], a.at(-1)) < 12 && distance(path[gap.to], c[0]) < 12);
+  assert.deepEqual(markedAlong(rows.toReversed(), run, [mark(path, 35)]).gap, run); // the other way
+  const waiting = [...rows.slice(0, 50), ...Array(20).fill(rows[50]), ...rows.slice(51)];
+  assert.equal(markedAlong(waiting, { from: 0, to: 218 }, [mark(path, 35)]).gap, null);
+});
+
+test("a road's stretches are saved together, in place of the mark they came from", async () => {
+  const post = (body, as) => call("/api/marks", { method: "POST", body, ...(as && { as }) });
+  const list = async () => (await call("/api/marks")).json();
+  const { id } = await (await post(speedMark)).json();
+  const parts = [{ ...speedMark, speed_mph: 45 }, { ...speedMark, speed_mph: 35 }, { ...speedMark, speed_mph: 55 }];
+  const refused = [
+    [{ marks: [] }, 400], [{ marks: "x" }, 400], [{ marks: [parts[0], { ...parts[1], speed_mph: 0 }], replaces: id }, 400], [{ marks: [turnMark] }, 400],
+    [{ marks: Array(21).fill(speedMark) }, 400], [{ marks: parts, replaces: 5 }, 400], [{ marks: parts, replaces: "nope" }, 404],
+  ];
+  for (const [body, expected] of refused) assert.equal((await post(body)).status, expected);
+  assert.equal((await post({ marks: parts, replaces: id }, deviceToken())).status, 403);
+  assert.deepEqual((await list()).map((m) => m.id), [id]);
+
+  await call(`/api/marks/${id}`, { method: "PATCH", body: { enabled: false } });
+  const saved = await (await post({ marks: parts, replaces: id })).json();
+  assert.deepEqual(await list(), saved);
+  assert.deepEqual(saved.map((m) => [m.speed_mph, m.enabled]), [[45, false], [35, false], [55, false]]); // a mark that was off stays off
+  assert.equal((await (await post({ marks: [speedMark] })).json())[0].enabled, true);
+  for (const m of await list()) await call(`/api/marks/${m.id}`, { method: "DELETE" });
 });

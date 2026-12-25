@@ -81,6 +81,31 @@ main { position: relative; }
 #hint-text { flex: 1 1 100%; }
 #hint button { flex: 1; }
 
+/* a road being marked, with its limits beside the map so both stay in sight */
+#split {
+  position: absolute;
+  z-index: 1000;
+  inset: auto 12px 24px;
+  gap: 6px;
+  padding: 12px;
+  background: var(--bg);
+  border-radius: 12px;
+  box-shadow: 0 1px 6px #0005;
+}
+#split h2 { font-size: 17px; overflow-wrap: anywhere; }
+#split .quiet { margin: 0; font-size: 14px; }
+#split .actions { margin-top: 0; }
+#split-list { display: grid; gap: 6px; max-height: 26vh; margin: 0; padding: 3px; overflow-y: auto; list-style: none; }
+#split-list li { display: flex; align-items: center; gap: 8px; }
+#split-list .go { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; text-align: start; font-size: 15px; }
+#split-list .stepper { flex: 0 0 190px; }
+#split-list .stepper button { flex-basis: 48px; }
+#split-list input { padding: 0; appearance: textfield; }
+#split-list input::-webkit-inner-spin-button { display: none; }
+#split-list input::placeholder { font-size: 15px; font-weight: 400; color: var(--quiet); }
+.badge { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid #fff; border-radius: 50%; color: #fff; font: 700 14px/1 system-ui, sans-serif; box-shadow: 0 0 0 1px #0007; }
+.cut { border: 5px solid #1a1a1a; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #fff; background-clip: padding-box; }
+
 #sheet { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
 nav { display: flex; padding-inline: 16px; gap: 24px; border-bottom: 1px solid var(--line); }
 nav button { min-height: 46px; padding: 0 2px; border: 0; border-radius: 0; background: none; color: var(--quiet); font-weight: 600; }
@@ -143,6 +168,7 @@ input:not([type=checkbox]) { width: 100%; min-height: 46px; padding: 0 12px; bor
   body { grid-template: auto minmax(0, 1fr) / 380px minmax(0, 1fr); }
   header { grid-column: 1 / -1; }
   main { grid-area: 2 / 2; }
+  #split { right: auto; width: 380px; }
   #sheet { grid-area: 2 / 1; border-top: 0; border-inline-end: 1px solid var(--line); }
 }
 

@@ -80,6 +80,103 @@ export function roadRuns(rows) {
   return real;
 }
 
+// The way a drive was going at one of its points. Points on top of each other, from waiting, head nowhere.
+export function headingAt(rows, i) {
+  const at = (k) => [rows[k].lat, rows[k].lon];
+  let [a, b] = [i, i];
+  while (b < rows.length - 1 && distance(at(i), at(b)) < 10) b++;
+  while (a > 0 && distance(at(a), at(b)) < 10) a--;
+  return heading(at(a), at(b));
+}
+
+const MIN_GAP = 100; // meters without a mark that are worth offering
+
+// The marked speeds along a driven road, in order, and its longest part without one ({ from, to } or null).
+export function markedAlong(rows, { from, to }, marks) {
+  const at = (i) => [rows[i].lat, rows[i].lon];
+  const inside = rows.slice(from, to + 1);
+  const box = (points) => [0, 1].map((k) => points.reduce(([low, high], p) => [Math.min(low, p[k]), Math.max(high, p[k])], [Infinity, -Infinity]));
+  const here = box(inside.map((r) => [r.lat, r.lon]));
+  const near = marks.filter((m) => m.kind === "speed" && box(m.path).every(([low, high], k) => low <= here[k][1] + 0.001 && high >= here[k][0] - 0.001));
+  if (!near.length) return { found: [], gap: { from, to } };
+
+  const step = Math.max(1, Math.ceil((to - from) / 200));
+  const samples = [];
+  for (let i = from; i < to; i += step) samples.push(i);
+  samples.push(to);
+  const found = [];
+  let gap = null;
+  let bare = null; // the part without a mark that is being walked, in samples
+  samples.forEach((i, n) => {
+    const hdg = headingAt(rows, i);
+    const mark = near.filter((m) => covers(m, at(i), hdg)).sort((a, b) => a.speed_mph - b.speed_mph)[0];
+    if (mark) {
+      if (!found.includes(mark)) found.push(mark);
+      bare = null;
+      return;
+    }
+    if (bare) bare.last = n;
+    else bare = { first: n, last: n };
+    if (!gap || bare.last - bare.first > gap.last - gap.first) gap = bare;
+  });
+  if (!gap) return { found, gap: null };
+
+  // a mark counts a little past its end, so go back to the end itself
+  const ends = near.flatMap((m) => [m.path[0], m.path.at(-1)]);
+  const toEnd = (i) => Math.min(...ends.map((end) => distance(end, at(i))));
+  const meet = (inner, outer) => {
+    let best = inner;
+    const way = Math.sign(outer - inner);
+    for (let i = inner; way && i !== outer + way; i += way) if (toEnd(i) < toEnd(best)) best = i;
+    return best;
+  };
+  const first = gap.first === 0 ? from : meet(samples[gap.first], Math.max(from, samples[gap.first] - step - 10));
+  const last = gap.last === samples.length - 1 ? to : meet(samples[gap.last], Math.min(to, samples[gap.last] + step + 10));
+  return { found, gap: pathLength(pathAlong(rows, first, last)) >= MIN_GAP ? { from: first, to: last } : null };
+}
+
+export function pathLength(path) {
+  let meters = 0;
+  for (let i = 1; i < path.length; i++) meters += distance(path[i - 1], path[i]);
+  return meters;
+}
+
+// The spot on a path nearest to another spot, as meters along the path and meters away from it.
+export function spotOn(path, at) {
+  let best = { along: 0, away: Infinity };
+  let before = 0;
+  for (let i = 1; i < path.length; i++) {
+    const [from, to] = [path[i - 1], path[i]];
+    const length = distance(from, to);
+    if (length === 0) continue;
+    const share = Math.min(1, Math.max(0, (distance(from, at) * Math.cos(rad(heading(from, at) - heading(from, to)))) / length));
+    const away = distance(at, [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share]);
+    if (away < best.away) best = { along: before + share * length, away };
+    before += length;
+  }
+  return best;
+}
+
+// A path in pieces, cut at these meters along it (lowest first). Each piece starts on the very point the last one ends on.
+export function cutPath(path, cuts) {
+  const pieces = [[path[0]]];
+  let before = 0;
+  let next = 0;
+  for (let i = 1; i < path.length; i++) {
+    const [from, to] = [path[i - 1], path[i]];
+    const length = distance(from, to);
+    for (; next < cuts.length && cuts[next] < before + length; next++) {
+      const share = (cuts[next] - before) / length;
+      const spot = [0, 1].map((k) => Number((from[k] + (to[k] - from[k]) * share).toFixed(6)));
+      pieces.at(-1).push(spot);
+      pieces.push([spot]);
+    }
+    pieces.at(-1).push(to);
+    before += length;
+  }
+  return pieces;
+}
+
 // Consecutive rows of one color, each run sharing its last point with the next so the line has no gaps.
 export function runs(rows, classify) {
   const out = [];
