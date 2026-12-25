@@ -99,10 +99,11 @@ class TestResolverLookahead:
       'carStateSP': MagicMock(speedLimit=car_limit),
       'liveMapDataSP': MagicMock(speedLimit=MPH45, speedLimitValid=True, speedLimitAhead=MPH35,
                                  speedLimitAheadValid=True, speedLimitAheadDistance=50.),
-      'gpsLocation': MagicMock(unixTimestampMillis=time.monotonic() * 1e3),
+      'gpsLocation': MagicMock(unixTimestampMillis=time.monotonic() * 1e3, hasFix=True),
     }
     sm = MagicMock()
     sm.__getitem__.side_effect = feeds.__getitem__
+    sm.logMonoTime = {'gpsLocation': time.monotonic_ns()}
     resolver = SpeedLimitResolver()
     resolver._gps_location_service = 'gpsLocation'
     resolver.policy = policy

@@ -32,8 +32,10 @@ MAX_ZONES = 100
 MAX_POINTS = 2000
 MAX_WINDOWS = 6
 
-NEAR = 60.0  # m from the zone's road that count as in it
-SIGN_REACH = 150.0  # m before it that the camera can already read its sign
+NEAR = 40.0  # m from the zone's road that count as on it, with the GPS a little off
+ROAD_ANGLE = 45.0  # deg between the car and the road, either way along it: a crossing street is another road
+MIN_HEADING_SPEED = 3.0  # m/s; slower, the GPS can't tell the direction
+SIGN_REACH = 150.0  # m before it, straight on along its road, that the camera can already read its sign
 CARRY = 800.0  # m a sign reading dropped in the zone stays dropped while it does not change
 CHECK_PERIOD = 1.0  # s
 MAX_FIX_AGE = 5.0  # s
@@ -50,12 +52,27 @@ class SchoolZone:
     minute = now.hour * 60 + now.minute
     return now.isoweekday() in self.days and any(start <= minute < end for start, end in self.windows)
 
-  def distance(self, lat: float, lon: float) -> float:
-    """Meters from the road of the zone."""
+  def on_road(self, lat: float, lon: float, heading: float, reach: float) -> bool:
+    """Whether the car drives on the zone's road, or on its straight continuation within reach meters."""
     east = math.radians(1) * EARTH_RADIUS * math.cos(math.radians(lat))
     north = math.radians(1) * EARTH_RADIUS
     points = [((p_lon - lon) * east, (p_lat - lat) * north) for p_lat, p_lon in self.path]
-    return min(_from_origin(a, b) for a, b in pairwise(points))
+    points = [_beyond(points[1], points[0], reach), *points, _beyond(points[-2], points[-1], reach)]
+    return any(_from_origin(a, b) <= NEAR and _along(a, b, heading) for a, b in pairwise(points))
+
+
+def _beyond(a: tuple[float, float], b: tuple[float, float], meters: float) -> tuple[float, float]:
+  """The point that far past b, coming from a."""
+  dx, dy = b[0] - a[0], b[1] - a[1]
+  length = math.hypot(dx, dy)
+  return (b[0] + dx / length * meters, b[1] + dy / length * meters) if length else b
+
+
+def _along(a: tuple[float, float], b: tuple[float, float], heading: float) -> bool:
+  if a == b:
+    return False
+  road = math.degrees(math.atan2(b[0] - a[0], b[1] - a[1]))
+  return abs(math.sin(math.radians(road - heading))) <= math.sin(math.radians(ROAD_ANGLE))
 
 
 def _from_origin(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -121,19 +138,21 @@ class SchoolHours:
     self._limit = 0
     self._dropped = False
     self._carried = 0.0
+    self._heading = 0.0  # when the reading was last dropped in the zone
     self._next_check = 0.0
     self._last = 0.0
 
-  def _off_hours(self, limit_mph: int, lat: float, lon: float, reach: float) -> bool | None:
+  def _off_hours(self, limit_mph: int, lat: float, lon: float, heading: float, reach: float) -> bool | None:
     """Whether every zone with this speed here is out of its hours, or None if there is no such zone."""
-    here = [z for z in self.zones if z.speed_mph == limit_mph and z.distance(lat, lon) <= reach]
+    here = [z for z in self.zones if z.speed_mph == limit_mph and z.on_road(lat, lon, heading, reach)]
     if not here:
       return None
     now = self.now()
     return now is not None and not any(z.in_hours(now) for z in here)
 
-  def filter(self, limit: float, position: tuple[float, float] | None, v_ego: float, ahead: float = 0.0) -> float:
-    """limit in m/s, 0 for none. position is None without a fresh fix; ahead is how far on the limit starts."""
+  def filter(self, limit: float, position: tuple[float, float, float] | None, v_ego: float, ahead: float = 0.0) -> float:
+    """limit in m/s, 0 for none. position is latitude, longitude and heading in degrees, None
+    without a fresh fix; ahead is how far on the limit starts."""
     if not self.zones:
       return limit
     t = time.monotonic()
@@ -148,9 +167,11 @@ class SchoolHours:
 
     if t >= self._next_check:
       self._next_check = t + CHECK_PERIOD
-      off = self._off_hours(limit_mph, *position, NEAR + max(ahead, SIGN_REACH)) if position is not None else None
-      if off is not None:
-        self._dropped, self._carried = off, 0.0
+      off = self._off_hours(limit_mph, *position, max(ahead, SIGN_REACH)) if position is not None else None
+      if off is not None and position is not None:
+        self._dropped, self._carried, self._heading = off, 0.0, position[2]
+      elif position is not None and math.cos(math.radians(position[2] - self._heading)) < math.cos(math.radians(ROAD_ANGLE)):
+        self._dropped = False  # turned off onto another road, which can have this limit for real
     if self._carried > CARRY:
       self._dropped = False
     return 0.0 if self._dropped else limit

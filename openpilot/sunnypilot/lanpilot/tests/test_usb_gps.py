@@ -294,9 +294,9 @@ def test_key_from_the_installer_is_accepted():
 
 
 class TestSpeedControlIsLeftAlone:
-  """Map limits can change the set speed. A position from the USB receiver alone must not bring them in."""
+  """Map limits can change the set speed. They need the comma's own fix, with the USB receiver on or off."""
 
-  @pytest.mark.parametrize("switched_on, own_fix, limit", [(False, False, 20.0), (True, False, 0.0), (True, True, 20.0)])
+  @pytest.mark.parametrize("switched_on, own_fix, limit", [(False, False, 0.0), (True, False, 0.0), (True, True, 20.0)])
   def test_map_limits_need_the_commas_own_fix(self, switched_on, own_fix, limit):
     from openpilot.common.params import Params
     from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy

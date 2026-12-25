@@ -14,7 +14,7 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.lanpilot import family_mode
-from openpilot.sunnypilot.lanpilot.school_zones import MAX_FIX_AGE, SchoolHours, load_zones
+from openpilot.sunnypilot.lanpilot.school_zones import MAX_FIX_AGE, MIN_HEADING_SPEED, SchoolHours, load_zones
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.limits import COMMIT_FRAC, OP_LONG_COAST_A, get_planning_limits
@@ -58,9 +58,8 @@ class SpeedLimitResolver:
     self._family_mode = self.params.get_bool(family_mode.KEY)
 
     self._gps_location_service = get_gps_location_service(self.params)
-    # With the USB receiver on (sunnypilot/lanpilot/usb_gps.py), the map position can come from it alone.
-    # Map limits can change the speed, so they still need a recent fix from the device's own GPS.
-    self._needs_own_fix = self.params.get_bool("UsbGps") and self._gps_location_service != "gpsLocationExternal"
+    # Map limits can change the speed, so they need a recent fix from the device's own GPS: without one the map
+    # goes on naming the last road it saw. The USB receiver (sunnypilot/lanpilot/usb_gps.py) alone doesn't count.
     self._own_fix_t = -math.inf
     self.limit_solutions = {}  # Store for speed limit solutions from different sources
     self.distance_solutions = {}  # Store for distance to current speed limit start for different sources
@@ -148,14 +147,10 @@ class SpeedLimitResolver:
     gps_data = sm[self._gps_location_service]
     map_data = sm['liveMapDataSP']
 
-    if self._needs_own_fix:
-      if gps_data.hasFix:
-        self._own_fix_t = sm.logMonoTime[self._gps_location_service] * 1e-9
-      if time.monotonic() - self._own_fix_t > LIMIT_MAX_MAP_DATA_AGE:
-        return
-
-    gps_fix_age = time.monotonic() - gps_data.unixTimestampMillis * 1e-3
-    if gps_fix_age > LIMIT_MAX_MAP_DATA_AGE:
+    # by the message's own time: unixTimestampMillis is the date, which time.monotonic can't be compared with
+    if gps_data.hasFix:
+      self._own_fix_t = sm.logMonoTime[self._gps_location_service] * 1e-9
+    if time.monotonic() - self._own_fix_t > LIMIT_MAX_MAP_DATA_AGE:
       return
 
     speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
@@ -187,7 +182,9 @@ class SpeedLimitResolver:
       return
     gps = sm[self._gps_location_service]
     fix_age = time.monotonic() - sm.logMonoTime[self._gps_location_service] * 1e-9
-    position = (gps.latitude, gps.longitude) if gps.hasFix and fix_age < MAX_FIX_AGE else None
+    # the direction of travel is only known on the move
+    known = gps.hasFix and fix_age < MAX_FIX_AGE and self.v_ego > MIN_HEADING_SPEED
+    position = (gps.latitude, gps.longitude, gps.bearingDeg) if known else None
     for source, school_hours in self._school_hours.items():
       self.limit_solutions[source] = school_hours.filter(self.limit_solutions[source], position, self.v_ego, self.distance_solutions[source])
 
