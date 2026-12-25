@@ -531,6 +531,7 @@ struct CustomReserved18 @0xc86a3d38d13eb3ef {
   held @2 :Bool;       # both triggers are pulled, and nothing has interrupted them
   drivesSpeed @3 :Bool;  # gas and brakes are the controller's too
   accel @4 :Float32;   # what that asks for, m/s^2
+  endSpeed @5 :Float32;  # m/s, where it ends with the present setting
 
   enum State {
     off @0;

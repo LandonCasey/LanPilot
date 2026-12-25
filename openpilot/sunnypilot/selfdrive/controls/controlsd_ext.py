@@ -50,6 +50,7 @@ class ControlsExt(ModelStateBase, ControlsLateralZP):
       self.blinker_pause_lateral.get_params()
       self.lane_change_smoothing.get_params()
       self.hand_steer.allowed = self.params.get_bool("GameController")
+      self.hand_steer.wanted_step = self.params.get(hand_steer.SPEED_PARAM, return_default=True)
 
       if self.CP.lateralTuning.which() == 'torque':
         self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)

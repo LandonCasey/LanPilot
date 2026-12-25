@@ -17,7 +17,8 @@ from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.sunnypilot.lanpilot import hand_steer
 from openpilot.sunnypilot.lanpilot.gamepad import (ABS_RY, ABS_X, ABS_Z, ABS_RZ, BTN_C, BTN_TL2, BTN_TR2, EV_ABS, EV_KEY, EV_SYN, EVENT, GENERIC_TRIGGERS,
                                                    KEY_BYTES, SYN_DROPPED, Gamepad, Reader, Stick, Trigger, make_message, shape)
-from openpilot.sunnypilot.lanpilot.hand_steer import CRAWL_SPEED, END_SPEED, MAX_AGE, MAX_SPEED, PAD_SERVICE, STATE_SERVICE, State, cruise_events, guard
+from openpilot.sunnypilot.lanpilot.hand_steer import (END_SPEEDS, MAX_AGE, MAX_SPEED, PAD_SERVICE, SPEED_PARAM, STATE_SERVICE, TOP_SPEEDS, TURN_LIMIT,
+                                                      State, cruise_events, guard)
 from openpilot.sunnypilot.mads.tests.mads_harness import car_state, make_mads
 
 EventName = log.OnroadEvent.EventName
@@ -58,6 +59,7 @@ class Drive:
     self.hand_on_wheel = False
     self.mph = 2.
     self.wheel_mph: float | None = None  # when it differs from the filtered speed
+    self.wheel_angle = 0.  # degrees, to the left
     self.accel = 0.  # of the car
     self.plan = 2.  # what openpilot's own planner wants
     self.step(2)
@@ -76,6 +78,7 @@ class Drive:
       cs.canValid = True
       cs.standstill = self.mph == 0
       cs.steeringPressed = self.hand_on_wheel
+      cs.steeringAngleDeg = self.wheel_angle
 
     def fill_mads(ss):
       ss.mads.available = True
@@ -120,6 +123,10 @@ class Drive:
       self.mph = max(self.mph + (self.accel + hill) * DT_CTRL * CV.MS_TO_MPH, 0.)
       speeds.append(self.mph)
     return speeds
+
+  def setting(self, step):
+    self.controls.hand_steer.wanted_step = step
+    return self.step()
 
   @property
   def state(self):
@@ -181,16 +188,18 @@ class TestSteering:
 
 
 class TestSpeedLimit:
-  def test_never_above_the_limit(self, drive):
-    """Every speed up to 80 mph, with the button held and the stick over."""
+  @pytest.mark.parametrize("step, limit", [(0, 4), (1, 6.5), (2, 9), (3, 11), (4, 4), (-1, 4), (None, 4), (99, 4)])
+  def test_never_above_the_limit(self, drive, step, limit):
+    """Every speed up to 80 mph, with the button held and the stick over. What is not a setting is the slowest."""
     drive.follow = False  # even if nothing turns MADS off
+    drive.setting(step)
     drive.hold()
     steered = []
     for tenth in range(20, 800):
       drive.mph = tenth / 10
       if drive.step().torque != 0:
         steered.append(drive.mph)
-    assert 3.5 < max(steered) < 4
+    assert limit - 0.5 < max(steered) < limit
     assert drive.state == State.ended
 
   @pytest.mark.parametrize("mph", [3.0, 3.6, 3.7, 4.0, 4.1, 30, 70])
@@ -198,6 +207,40 @@ class TestSpeedLimit:
     drive.mph = mph
     drive.hold()
     assert drive.state == State.ready and drive.torque <= 0  # lane keeping's, to the right
+
+  def test_every_setting_ends_below_the_most_there_is(self):
+    assert max(TOP_SPEEDS) == pytest.approx(10 * CV.MPH_TO_MS) and max(END_SPEEDS) < MAX_SPEED == pytest.approx(11 * CV.MPH_TO_MS)
+    assert all(top < end for top, end in zip(TOP_SPEEDS, END_SPEEDS, strict=True))
+
+  def test_the_setting_is_read_and_off_the_slowest_by_default(self, drive):
+    hand = drive.controls.hand_steer
+    assert hand.wanted_step == 0
+    Params().put(SPEED_PARAM, 2, block=True)
+    drive.controls._param_update_time = 0
+    drive.controls.get_params_sp(drive.controls.sm)
+    assert drive.step().controls.hand_steer.end_speed == END_SPEEDS[2]
+
+  def test_a_new_setting_waits_until_it_begins_again(self, drive):
+    drive.setting(3).hold()
+    drive.mph = 9
+    assert drive.setting(0).torque == 1
+    drive.mads = False
+    drive.step(2)
+    assert drive.controls.hand_steer.end_speed == END_SPEEDS[0]
+
+  def test_a_tight_turn_is_not_made_tighter_at_speed(self, drive):
+    drive.follow = False
+    drive.setting(3).hold(1.)
+    lock = 480.
+    for mph, kept in ((3.5, 1.), (5.5, 1.), (10., 0.)):
+      drive.mph = mph
+      for side in (1, -1):
+        drive.wheel_angle, drive.stick = side * lock, side
+        assert drive.step().torque == side * kept, mph
+        drive.stick = -side  # back out of it is free
+        assert drive.step().torque == -side
+    drive.wheel_angle, drive.stick = 90., 1.  # a wide turn at 10 mph
+    assert drive.step().torque == 1
 
   def test_a_button_held_from_a_higher_speed_does_not_start_it(self, drive):
     drive.mph = 10
@@ -274,7 +317,7 @@ def crawl():
     yield drive
 
 
-CRAWL_MPH = CRAWL_SPEED * CV.MS_TO_MPH
+CRAWL_MPH = TOP_SPEEDS[0] * CV.MS_TO_MPH
 
 
 class TestGasAndBrakes:
@@ -326,6 +369,53 @@ class TestGasAndBrakes:
     crawl.hand_on_wheel, crawl.plugged_in, crawl.sending, crawl.mads = False, True, True, True
     assert max(crawl.roll(5)) < 0.1
 
+  @pytest.mark.parametrize("step, middle, let_go, down", [(0, 1.5, 1.2, 1.2), (1, 4., 3., 2.5), (2, 7.5, 5.5, 4.5), (3, 11., 7.5, 6.5)])
+  def test_each_setting_keeps_its_speed_and_stops(self, crawl, step, middle, let_go, down):
+    """The ways to a stop in m, which docs/how-to/game-controller.md gives."""
+    mph = TOP_SPEEDS[step] * CV.MS_TO_MPH
+    # it stands with the triggers pulled, so the setting needs a new start
+    crawl.cruise = crawl.mads = False
+    crawl.setting(step).step(3)
+    crawl.mads = True
+    crawl.step()
+    crawl.hold(0.)
+    crawl.cruise = True
+
+    def way(stick, held=True):
+      crawl.hold(0.)
+      crawl.crawl = 1.
+      speeds = crawl.roll(20)
+      assert speeds[-1] == pytest.approx(mph, abs=0.2) and max(speeds) < mph + 0.3
+      crawl.crawl, crawl.held = stick, held
+      way = sum(crawl.roll(8)) * CV.MPH_TO_MS * DT_CTRL
+      assert crawl.mph == 0 and crawl.state != State.stopping
+      return way
+    assert way(0.) < middle and way(1., held=False) < let_go and way(-1.) < down
+
+  def test_downhill_at_the_highest_setting(self, crawl):
+    crawl.controls.hand_steer._step = 3
+    crawl.crawl = 1.
+    crawl.roll(12)
+    speeds = crawl.roll(15, hill=1.5)  # a 15 % grade: it ends, and brakes
+    assert max(speeds) < 11.5 and crawl.state == State.stopping and crawl.mph < 0.1
+
+  @pytest.mark.parametrize("held", [True, False])
+  def test_it_stops_on_a_steep_hill(self, crawl, held):
+    crawl.crawl = 1.
+    crawl.roll(6)
+    crawl.crawl, crawl.held = 0., held
+    crawl.roll(12, hill=1.5)
+    assert crawl.mph < 0.1
+
+  def test_it_slows_down_for_a_tight_turn(self, crawl):
+    crawl.controls.hand_steer._step = 3
+    crawl.crawl = 1.
+    crawl.roll(20)
+    crawl.wheel_angle = 480.
+    crawl.roll(8)
+    assert 5 < crawl.mph < 8.5
+    assert (crawl.mph * CV.MPH_TO_MS) ** 2 * abs(crawl.controls.curvature) < TURN_LIMIT
+
   def test_no_gas_above_the_crawl_at_any_speed(self, crawl):
     crawl.follow = False
     crawl.crawl = 1.
@@ -357,7 +447,8 @@ class TestGasAndBrakes:
     assert crawl.state == State.off and not crawl.controls.hand_steer.drives_speed
 
   @pytest.mark.parametrize("state, v, gas, kept, cancelled", [
-    (State.ready, 0., False, False, False), (State.ready, 5., False, True, False), (State.waiting, 0., False, True, False),
+    (State.ready, 0., False, False, False), (State.ready, END_SPEEDS[0] - 0.1, False, False, False),
+    (State.ready, 5., False, True, False), (State.waiting, 0., False, True, False),
     (State.stopping, 1., False, True, False), (State.stopping, 1., True, True, True)])
   def test_what_selfdrived_does_with_cruise(self, crawl, state, v, gas, kept, cancelled):
     events = Events()
@@ -370,8 +461,8 @@ class TestCard:
   """The second check, on the way to the car."""
 
   @staticmethod
-  def sm(state, age=0, drives_speed=False):
-    msg = custom.CustomReserved18.new_message(state=state, drivesSpeed=drives_speed)
+  def sm(state, age=0, drives_speed=False, end_speed=END_SPEEDS[0]):
+    msg = custom.CustomReserved18.new_message(state=state, drivesSpeed=drives_speed, endSpeed=end_speed)
 
     class SM(dict):
       frame = 100
@@ -393,11 +484,17 @@ class TestCard:
     assert guard(self.command(), fast, self.sm(State.ready)).latActive
     assert guard(self.command(), fast, self.sm(State.steering, age=MAX_AGE + 1)).latActive
 
+  def test_whatever_controlsd_says_there_is_a_limit(self, drive):
+    CS = structs.CarState(vEgo=END_SPEEDS[-1] + 0.01)
+    assert not guard(self.command(), CS, self.sm(State.steering, end_speed=50.)).latActive
+    CS = structs.CarState(vEgo=1.)
+    assert not guard(self.command(), CS, self.sm(State.steering, end_speed=0.)).latActive
+
   def test_it_stops_gas_too(self, drive):
     CC = self.command().as_builder()
     for accel, sent in ((0.5, 0.), (-1., -1.)):
       CC.actuators.accel = accel
-      fast = structs.CarState(vEgo=END_SPEED + 0.01, vEgoRaw=0.)
+      fast = structs.CarState(vEgo=END_SPEEDS[0] + 0.01, vEgoRaw=0.)
       assert guard(CC.as_reader(), fast, self.sm(State.waiting, drives_speed=True)).actuators.accel == sent
     CC.actuators.accel = 0.5
     assert guard(CC.as_reader(), fast, self.sm(State.ready)).actuators.accel == 0.5

@@ -4,11 +4,12 @@ LanPilot 2026-12-24
   * Slow Without Asking: slows for limits, asks before speeding up.
   * Ask to Pass: suggests passing a slower car on fast roads.
   * Parking Guide (experimental, display only).
-  * Game Controller Steering: from the seat, below 4 mph.
+  * Game Controller Steering: from the seat, at low speed.
   * Jetson GPS Receiver: use a USB GPS on the Jetson.
   * Record Routes: save drives to your map app.
 * Controller steering now needs both triggers pulled.
-* Controller: right stick crawls and stops (alpha long only).
+* Controller: right stick goes and stops (alpha long only).
+* Controller Top Speed: 2.5 (default), 5, 7.5 or 10 mph.
 * If an update goes bad: docs/how-to/get-back.md on GitHub.
 * Family Mode: turns off alpha longitudinal and LanPilot extras.
 * Turns and stop signs from the map app show while driving.
