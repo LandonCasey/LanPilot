@@ -52,6 +52,15 @@ class TestGpsFuser(OpenpilotTestCase):
     f.update_gps(t + 0.05, fix(40.0, 30.0 * (t + 0.05 - LATENCY)), LATENCY)
     self.assertAlmostEqual(position(f)[0], 0.0, delta=2.0)
 
+  def test_one_bad_fix_does_not_move_it_to_another_road(self):
+    for bad in (fix(300.0, 600.0), fix(300.0, 600.0, h_acc=400.0), fix(math.nan, 600.0)):
+      f = GpsFuser()
+      t = self.drive(f, 20)
+      f.predict(t + 0.05, 30.0, 0.0)
+      f.update_gps(t + 0.05, bad, LATENCY)
+      self.assertTrue(f.valid)
+      self.assertAlmostEqual(position(f)[0], 0.0, delta=2.0)
+
   def test_follows_persistent_offset(self):
     f = GpsFuser()
     t = self.drive(f, 20)
