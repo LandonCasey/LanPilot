@@ -13,7 +13,7 @@ const drive = { id: ID, start_ms: 1766550000000, duration_s: 60, distance_m: 100
 const speedMark = { kind: "speed", name: "School", speed_mph: 25, path: [[39, -98], [39.001, -98]], both_ways: false };
 const schoolMark = { kind: "school", name: "Elementary", speed_mph: 25, path: [[39, -98], [39.001, -98]], hours: [["07:15", "08:15"], ["14:45", "15:45"]], days: [1, 2, 3, 4, 5] };
 const stopMark = { kind: "stop", name: "", at: [39.0005, -98], hdg: 0 };
-const turnMark = { kind: "turn", name: "Home", speed_mph: 12, at: [39, -98], hdg: 90, dir: "left" };
+const turnMark = { kind: "turn", name: "Home", speed_mph: 12, at: [39, -98], hdg: 90, dir: "left", chime: true };
 
 let mf;
 before(async () => { mf = await start(); });
@@ -119,7 +119,7 @@ test("marks are saved, switched off and deleted", async () => {
 test("malformed marks are refused", async () => {
   const bad = [
     { ...speedMark, speed_mph: 200 }, { ...speedMark, speed_mph: 25.5 }, { ...speedMark, path: [[39, -98]] }, { ...speedMark, path: [[39, -98], [99, 0]] },
-    { ...turnMark, dir: "up" }, { ...turnMark, name: "x".repeat(81) }, { ...turnMark, kind: "other" }, [], null,
+    { ...turnMark, dir: "up" }, { ...turnMark, chime: "no" }, { ...turnMark, name: "x".repeat(81) }, { ...turnMark, kind: "other" }, [], null,
   ];
   for (const body of bad) assert.equal(await status("/api/marks", { method: "POST", body }), 400);
 });
@@ -154,6 +154,15 @@ test("a mark's name and speed can be changed, only by the owner", async () => {
   assert.equal(await status(`/api/marks/${id}`, { method: "PUT", body: { id, ...edited } }), 200);
   const saved = (await (await call("/api/marks")).json()).find((m) => m.id === id);
   assert.deepEqual([saved.name, saved.speed_mph, saved.enabled, saved.dir], ["Stop for gas?", 10, false, "left"]);
+  await call(`/api/marks/${id}`, { method: "DELETE" });
+});
+
+test("a turn keeps its chime until it is turned off", async () => {
+  const { chime, ...before } = turnMark;
+  const { id, ...saved } = await (await call("/api/marks", { method: "POST", body: before })).json();
+  assert.equal(saved.chime, true);
+  assert.equal(await status(`/api/marks/${id}`, { method: "PUT", body: { ...before, chime: false } }), 200);
+  assert.equal((await (await call("/api/marks", { as: deviceToken() })).json())[0].chime, false);
   await call(`/api/marks/${id}`, { method: "DELETE" });
 });
 

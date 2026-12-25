@@ -136,7 +136,7 @@ class MarkPrompt(Widget):
       if coming is None:
         continue
       mark = coming[0]
-      if now - self._seen.get(mark, -RING_AGAIN) >= RING_AGAIN and now - self._rung_at >= RING_APART:
+      if mark.chime and now - self._seen.get(mark, -RING_AGAIN) >= RING_AGAIN and now - self._rung_at >= RING_APART:
         self._rung_at = now
         ring()
       self._seen[mark] = now

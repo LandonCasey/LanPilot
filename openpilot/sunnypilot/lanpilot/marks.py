@@ -32,6 +32,7 @@ class Mark:
   lon: float
   hdg: float  # of the road the car arrives on
   left: bool = False  # for a turn
+  chime: bool = True
 
 
 def marks_path() -> Path:
@@ -58,7 +59,7 @@ def clean_marks(answer) -> list[Mark]:
     except (KeyError, TypeError) as e:
       raise ValueError("not a mark") from e
     printable = "".join(c for c in name if c.isprintable())
-    marks.append(Mark(m["kind"], printable[:MAX_NAME].strip(), lat, lon, hdg, left))
+    marks.append(Mark(m["kind"], printable[:MAX_NAME].strip(), lat, lon, hdg, left, m.get("chime") is not False))
   return marks
 
 

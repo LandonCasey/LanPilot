@@ -345,6 +345,10 @@ class TestMarks:
     assert self.coming(turns=(HOME, stop), kind="stop")[0].kind == "stop"
     assert self.coming(kind="stop") is None
 
+  def test_a_turn_chimes_unless_turned_off(self):
+    turns = marks.clean_marks([HOME, {**HOME, "chime": True}, {**HOME, "chime": False}])
+    assert [t.chime for t in turns] == [True, True, False]
+
   def test_marks_that_are_off_or_speeds_are_left_out(self):
     assert marks.clean_marks([{**HOME, "enabled": False}, {**HOME, "kind": "speed"}]) == []
 

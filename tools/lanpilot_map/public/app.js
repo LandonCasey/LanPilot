@@ -302,7 +302,7 @@ function markPin(m) {
 
 function markSummary(m) {
   if (m.kind === "stop") return `Stop sign, heading ${compass(m.hdg)}`;
-  if (m.kind === "turn") return `${m.dir === "left" ? "Left" : "Right"} turn at ${m.speed_mph} mph, heading ${compass(m.hdg)}`;
+  if (m.kind === "turn") return `${m.dir === "left" ? "Left" : "Right"} turn at ${m.speed_mph} mph, heading ${compass(m.hdg)}${m.chime === false ? ", no chime" : ""}`;
   let length = 0;
   for (let i = 1; i < m.path.length; i++) length += distance(m.path[i - 1], m.path[i]);
   if (m.kind === "school") {
@@ -456,7 +456,8 @@ function openForm(mark) {
   $("mark-speed").value = mark.speed_mph ?? "";
   $("mark-speed").disabled = isStop; // so the empty box does not stop the form
   $("mark-speed-label").hidden = $("mark-stepper").hidden = isStop;
-  $("turn-side").hidden = !isTurn;
+  $("turn-side").hidden = $("chime-row").hidden = !isTurn;
+  $("chime").checked = mark.chime ?? true;
   $("both-ways-row").hidden = $("speed-note").hidden = mark.kind !== "speed";
   $("school-days").hidden = $("school-hours").hidden = !isSchool;
   showDays(mark.days ?? SCHOOL_DAYS);
@@ -520,6 +521,7 @@ $("mark-form").addEventListener("submit", async (event) => {
   if (form.kind === "turn" && !form.dir) return formError("Choose left or right.");
   const mark = { ...form, name: $("mark-name").value.trim() };
   if (mark.kind !== "stop") mark.speed_mph = Number($("mark-speed").value);
+  if (mark.kind === "turn") mark.chime = $("chime").checked;
   if (mark.kind === "speed") mark.both_ways = $("both-ways").checked;
   if (mark.kind === "school") {
     Object.assign(mark, { days: formDays(), hours: formHours() });
