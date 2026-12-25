@@ -1,7 +1,7 @@
 """
 Steering with a game controller, from the driver's seat, below 4 mph. The driver works the pedals.
 
-It takes the steering over from lane keeping when the driver first holds the controller's button, and gives it back
+It takes the steering over from lane keeping when the driver first pulls both of the controller's triggers, and gives it back
 only through a full disengage. So nothing steers by itself after it ends: not at the speed limit, not when the
 controller is unplugged.
 
@@ -41,7 +41,7 @@ class HandSteer:
     self.state = State.off
     self.torque = 0.
     self._sent = State.off
-    self._held = True  # a button already down when the controller shows up doesn't count
+    self._held = True  # triggers already pulled when the controller shows up doesn't count
     self._armed = False  # pressed anew, and not interrupted since
 
   @property

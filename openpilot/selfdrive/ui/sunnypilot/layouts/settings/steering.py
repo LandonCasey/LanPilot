@@ -74,7 +74,7 @@ class SteeringLayout(Widget):
       param="GameController",
       title=lambda: tr("Game Controller Steering (Experimental)"),
       description=lambda: tr("Steer with a controller plugged into the comma, from the driver's seat, below 4 mph. You work the pedals. " +
-                             "Hold L1 or LB (L2 on some PlayStation controllers) and use the left stick. It ends at 3.7 mph and " +
+                             "Keep both triggers pulled and use the left stick. It ends at 3.7 mph and " +
                              "leaves all steering to you. Needs Steer Without Cruise on, cruise off, and Jetlink off, as the " +
                              "Jetson uses the same port."),
     )
