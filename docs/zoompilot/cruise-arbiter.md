@@ -52,8 +52,10 @@ same frame as the button events and the setpoint writer. It reuses the upstream
   - A lower limit activates from any state and is written into `v_cruise` (`_follow_down`), so
     no faster speed is left behind it: a prompt that is declined or times out, or a dismiss,
     leaves the car at the speed it was held at. 45 -> 55 prompts even if the driver set 70 first.
-  - A lower limit, or the first of the drive, counts once a source has read it for
-    `LOWER_READ_PERIOD` (1 s) without a break, so a sign misread for a moment changes nothing.
+  - A limit that would pull the set speed down counts once a source has read it for
+    `LOWER_READ_PERIOD` (1 s), so a sign misread for a moment changes nothing. Time in which the
+    resolver only holds the car's blank reading does not count. Meanwhile `+` accepts nothing: the
+    screen already names the new limit.
   - The resolver keeps the last limit for the rest of the drive. Engaging with only that old limit,
     and no source reading it now, neither slows nor prompts; it counts once it is read again.
   - In a prompt `+` accepts and a tap of `-` only declines, without a step; on ICBM cars the

@@ -17,6 +17,7 @@ LanPilot 2026-12-24
 * LANLINK in the sidebar shows the map app connection.
 * Fixed: Ask to Pass crashed the driving screen.
 * Fixed: Slow Without Asking used old or misread limits.
+* Fixed: a sign misread for a moment could still slow the car.
 * Fixed: map speed limits stayed on after GPS was lost.
 * Fixed: school zones hid limits on nearby streets.
 * Built on zoompilot v2026.12.20.
