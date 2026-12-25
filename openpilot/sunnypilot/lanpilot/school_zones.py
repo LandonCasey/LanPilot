@@ -139,16 +139,16 @@ class SchoolHours:
     self._dropped = False
     self._carried = 0.0
     self._heading = 0.0  # when the reading was last dropped in the zone
+    self._dropped_for: list[SchoolZone] = []
     self._next_check = 0.0
     self._last = 0.0
 
-  def _off_hours(self, limit_mph: int, lat: float, lon: float, heading: float, reach: float) -> bool | None:
-    """Whether every zone with this speed here is out of its hours, or None if there is no such zone."""
-    here = [z for z in self.zones if z.speed_mph == limit_mph and z.on_road(lat, lon, heading, reach)]
-    if not here:
-      return None
+  def _here(self, limit_mph: int, lat: float, lon: float, heading: float, reach: float) -> list[SchoolZone]:
+    return [z for z in self.zones if z.speed_mph == limit_mph and z.on_road(lat, lon, heading, reach)]
+
+  def _off_hours(self, zones: list[SchoolZone]) -> bool:
     now = self.now()
-    return now is not None and not any(z.in_hours(now) for z in here)
+    return now is not None and not any(z.in_hours(now) for z in zones)
 
   def filter(self, limit: float, position: tuple[float, float, float] | None, v_ego: float, ahead: float = 0.0) -> float:
     """limit in m/s, 0 for none. position is latitude, longitude and heading in degrees, None
@@ -167,9 +167,11 @@ class SchoolHours:
 
     if t >= self._next_check:
       self._next_check = t + CHECK_PERIOD
-      off = self._off_hours(limit_mph, *position, max(ahead, SIGN_REACH)) if position is not None else None
-      if off is not None and position is not None:
-        self._dropped, self._carried, self._heading = off, 0.0, position[2]
+      here = self._here(limit_mph, *position, max(ahead, SIGN_REACH)) if position is not None else []
+      if here and position is not None:
+        self._dropped, self._carried, self._heading, self._dropped_for = self._off_hours(here), 0.0, position[2], here
+      elif self._dropped and not self._off_hours(self._dropped_for):
+        self._dropped = False  # its hours began while stopped or without GPS
       elif position is not None and math.cos(math.radians(position[2] - self._heading)) < math.cos(math.radians(ROAD_ANGLE)):
         self._dropped = False  # turned off onto another road, which can have this limit for real
     if self._carried > CARRY:

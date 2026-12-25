@@ -20,4 +20,5 @@ LanPilot 2026-12-24
 * Fixed: a sign misread for a moment could still slow the car.
 * Fixed: map speed limits stayed on after GPS was lost.
 * Fixed: school zones hid limits on nearby streets.
+* Fixed: school hours could start late while stopped in a zone.
 * Built on zoompilot v2026.12.20.

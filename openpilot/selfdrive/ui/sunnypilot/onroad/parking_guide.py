@@ -36,6 +36,7 @@ GONE_AFTER = 5.0  # s
 MAX_SPEED = 10 * CV.MPH_TO_MS
 SHOW_FROM = 25.0  # m
 RING_AGAIN = 60.0  # s
+STOP_AGAIN = 3.0  # s without "Stop"; a car standing right on the line is seen a little before and past it by turns
 INCH = 0.0254
 
 PANEL_WIDTH, PANEL_HEIGHT, FORK_HEIGHT = 620, 690, 370
@@ -96,7 +97,7 @@ class ParkingGuide(Widget):
     self._tracks: dict[str, Track] = {}
     self._picker = Picker()
     self._shown_at = -RING_AGAIN
-    self._stopped = False
+    self._stop_at = -STOP_AGAIN
     self._curvature = 0.0
     # what is on the screen: nothing, the way to the fork, or the way into a spot
     self.fork: tuple[Fork, float] | None = None
@@ -192,9 +193,11 @@ class ParkingGuide(Widget):
 
   def _ring(self, now: float, stop: bool) -> None:
     """When the guide comes up, and when it's time to stop."""
-    if now - self._shown_at >= RING_AGAIN or (stop and not self._stopped):
+    if now - self._shown_at >= RING_AGAIN or (stop and now - self._stop_at >= STOP_AGAIN):
       ring()
-    self._shown_at, self._stopped = now, stop
+    self._shown_at = now
+    if stop:
+      self._stop_at = now
 
   @staticmethod
   def _covered() -> bool:

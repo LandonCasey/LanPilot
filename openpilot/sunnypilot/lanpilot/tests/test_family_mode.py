@@ -73,6 +73,12 @@ class TestSettings:
     assert params.get("AutoLaneChangeTimer") == 3 and params.get("SpeedLimitMode") == 3
     assert params.get(SAVED_KEY) == {"PassPrompt": True} and not params.get_bool("PassPrompt")
 
+  def test_a_setting_only_a_newer_version_has_is_left_alone(self, params):
+    params.put(SAVED_KEY, {"PassPrompt": True, "NotInThisVersion": True}, block=True)
+    switch(params, True)
+    switch(params, False)
+    assert params.get_bool("PassPrompt")
+
   def test_something_turned_on_elsewhere_waits(self, params):
     switch(params, True)
     params.put_bool("PassPrompt", True, block=True)
