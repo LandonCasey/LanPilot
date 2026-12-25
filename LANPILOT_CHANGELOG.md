@@ -21,4 +21,6 @@ LanPilot 2026-12-24
 * Fixed: map speed limits stayed on after GPS was lost.
 * Fixed: school zones hid limits on nearby streets.
 * Fixed: school hours could start late while stopped in a zone.
+* Fixed: the parking guide could chime over and over at the stop.
+* Fixed: one bad GPS reading could jump to another road.
 * Built on zoompilot v2026.12.20.

@@ -19,7 +19,6 @@ from openpilot.common.transformations.orientation import rot_from_euler
 
 EARTH_RADIUS = 6378137.0
 GPS_LATENCY = {'gpsLocation': 0.630, 'gpsLocationExternal': 0.095}  # s, empirical fix latency per receiver
-RESET_DISTANCE = 100.0  # m
 MAX_REJECTS = 5
 MAX_POS_STD = 50.0  # m
 MIN_BEARING_SPEED = 5.0  # m/s
@@ -92,7 +91,7 @@ class GpsFuser:
     accuracy = gps.horizontalAccuracy if gps.horizontalAccuracy > 0 else math.sqrt(3) * gps.verticalAccuracy
     if not gps.hasFix or not 0 < accuracy < 1500 or gps.speedAccuracy <= 0:
       return
-    if abs(gps.latitude) > 90 or abs(gps.longitude) > 180:
+    if not (abs(gps.latitude) <= 90 and abs(gps.longitude) <= 180):  # nor NaN
       return
 
     then_lat, then_lon, then_heading = self._state_at(t - latency)
@@ -109,7 +108,7 @@ class GpsFuser:
 
     innov = self._offset(gps_lat, gps_lon, then_lat, then_lon) if self.initialized else (math.inf, math.inf)
     dist = math.hypot(*innov)
-    if not self.initialized or dist > RESET_DISTANCE or self.rejects >= MAX_REJECTS:
+    if not self.initialized or self.rejects >= MAX_REJECTS:
       self.lat, self.lon = gps_lat, gps_lon
       self._move(*moved)
       self.pos_var = pos_r
