@@ -76,6 +76,17 @@ def test_alpha_long_shows_what_the_car_does(params, switch, monkeypatch):
   assert item.enabled and item.get_state()
 
 
+def test_only_turns_with_their_chime_on_ring(monkeypatch):
+  from openpilot.selfdrive.ui.sunnypilot.onroad import mark_prompt
+  rung = []
+  monkeypatch.setattr(mark_prompt, "ring", lambda: rung.append(1))
+  for chime in (False, True):
+    prompt = mark_prompt.MarkPrompt()
+    prompt.turn = (mark_prompt.Mark("turn", "Home", 39., -98., 0., chime=chime), 100.)
+    prompt._ring(100.)
+    assert prompt.showing and len(rung) == chime
+
+
 def test_saved_turns_are_quiet(params, switch):
   from openpilot.selfdrive.ui.sunnypilot.onroad.mark_prompt import MarkPrompt
   prompt = MarkPrompt()

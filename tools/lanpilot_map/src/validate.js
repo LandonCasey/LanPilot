@@ -49,8 +49,8 @@ export function cleanMark(m) {
     return ok ? { ...common, path: m.path, hours: m.hours.toSorted(), days: m.days.toSorted() } : null;
   }
   if (m.kind === "turn") {
-    const ok = point(m.at) && number(m.hdg, 0, 360) && ["left", "right"].includes(m.dir);
-    return ok ? { ...common, at: m.at, hdg: m.hdg, dir: m.dir } : null;
+    const ok = point(m.at) && number(m.hdg, 0, 360) && ["left", "right"].includes(m.dir) && ["boolean", "undefined"].includes(typeof m.chime);
+    return ok ? { ...common, at: m.at, hdg: m.hdg, dir: m.dir, chime: m.chime ?? true } : null;
   }
   return null;
 }
