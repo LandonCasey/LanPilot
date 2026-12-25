@@ -28,7 +28,7 @@ def sign_text() -> str:
   if state == State.stopping:
     return tr("Stopping. Press the brake to take over")
   if state == State.waiting and sm[STATE_SERVICE].held:
-    return tr("Right stick up to crawl") if sm[STATE_SERVICE].drivesSpeed else tr("Steers once the car rolls")
+    return tr("Right stick up to go") if sm[STATE_SERVICE].drivesSpeed else tr("Steers once the car rolls")
   if state == State.waiting:
     return tr("Pull both triggers to steer")
   if state == State.ready and car_speed(sm["carState"]) < START_SPEED:

@@ -293,6 +293,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmStateTitle", {PERSISTENT, STRING}},
     {"OsmWayTest", {PERSISTENT, STRING}},
     {"GameController", {PERSISTENT, BOOL, "0"}},  // not backed up: restoring a backup must not switch it on
+    {"GameControllerSpeed", {PERSISTENT, INT, "0"}},  // 0 to 3, see lanpilot/hand_steer.py; not backed up either
     {"ParkingBigMarkers", {PERSISTENT, BOOL, "0"}},
     {"ParkingGapFront", {PERSISTENT, INT, "0"}},  // inches, 0 for no wall; not backed up, like the spot itself
     {"ParkingGapLeft", {PERSISTENT, INT, "0"}},

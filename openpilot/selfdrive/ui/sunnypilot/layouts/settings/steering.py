@@ -8,7 +8,9 @@ from opendbc.car.structs import car
 from opendbc.sunnypilot.car.mazda.angle_mode import ANGLE_MODE_PARAM, angle_eps_fitted
 from enum import IntEnum
 
+from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.sunnypilot.lanpilot.hand_steer import SPEED_PARAM, TOP_SPEEDS, speed_step
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.lib.switch import Switch
 from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, simple_button_item_sp, option_item_sp, LineSeparatorSP
@@ -18,6 +20,11 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.lan
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.mads_settings import MadsSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.parking_settings import ParkingSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.torque_settings import TorqueSettingsLayout
+
+
+def controller_speed_label(step: int) -> str:
+  speed = TOP_SPEEDS[speed_step(step)]
+  return f"{speed * CV.MS_TO_KPH:.0f} km/h" if ui_state.is_metric else f"{speed * CV.MS_TO_MPH:.3g} mph"
 
 
 class PanelType(IntEnum):
@@ -73,11 +80,21 @@ class SteeringLayout(Widget):
     self._game_controller = toggle_item_sp(
       param="GameController",
       title=lambda: tr("Game Controller Steering (Experimental)"),
-      description=lambda: tr("Steer with a controller plugged into the comma, from the driver's seat, below 4 mph. " +
-                             "You work the pedals, or with alpha longitudinal the right stick crawls and stops. " +
-                             "Keep both triggers pulled and use the left stick. It ends at 3.7 mph and " +
+      description=lambda: tr("Steer with a controller plugged into the comma, from the driver's seat, at low speed. " +
+                             "You work the pedals, or with alpha longitudinal the right stick goes and stops. " +
+                             "Keep both triggers pulled and use the left stick. Above the speed set below it ends and " +
                              "leaves all steering to you. Needs Steer Without Cruise on and Jetlink off, as the " +
                              "Jetson uses the same port."),
+    )
+    self._game_controller_speed = option_item_sp(
+      param=SPEED_PARAM,
+      title=lambda: tr("Controller Top Speed"),
+      min_value=0,
+      max_value=len(TOP_SPEEDS) - 1,
+      description=lambda: tr("How fast the car goes with the right stick all the way up. Controller steering ends a little above it, " +
+                             "also when you work the pedals. Faster takes much longer to stop. From the default, 2.5 mph, go up one step " +
+                             "at a time. During a drive, a change counts from the next time you turn steering on."),
+      label_callback=controller_speed_label,
     )
     # zoompilot: BlinkerPauseLateralControl is the step below the slowest speed
     self._blinker_control_options = option_item_sp(
@@ -141,6 +158,7 @@ class SteeringLayout(Widget):
       LineSeparatorSP(40),
       self._parking_button,
       self._game_controller,
+      self._game_controller_speed,
     ]
     return items
 
