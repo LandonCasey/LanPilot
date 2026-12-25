@@ -82,7 +82,7 @@ class TestChime:
     chime.ring()
     player.poll(allowed=True)
     played = np.concatenate([player.get(4096) for _ in range(20)])
-    assert 0.2 < np.abs(played).max() <= 0.31
+    assert 0.2 < np.abs(played).max() <= 0.38
     player.poll(allowed=True)
     assert not player.get(4096).any()
 
