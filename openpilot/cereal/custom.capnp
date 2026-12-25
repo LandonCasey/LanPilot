@@ -532,7 +532,7 @@ struct CustomReserved18 @0xc86a3d38d13eb3ef {
   enum State {
     off @0;
     ready @1;     # a controller is plugged in, lane keeping is as usual
-    waiting @2;   # the controller has the steering, and nobody holds its button
+    waiting @2;   # the controller has the steering, and its triggers are not both pulled
     steering @3;
     ended @4;     # too fast, unplugged or cruise on: no steering at all until it is turned on again
   }

@@ -26,9 +26,9 @@ def sign_text() -> str:
   if state == State.steering:
     return tr("Controller steering")
   if state == State.waiting:
-    return tr("Hold L1 to steer")
+    return tr("Pull both triggers to steer")
   if state == State.ready and car_speed(sm["carState"]) < START_SPEED:
-    return tr("Hold L1 to steer") if sm["selfdriveStateSP"].mads.enabled else tr("Controller: turn on steering first")
+    return tr("Pull both triggers to steer") if sm["selfdriveStateSP"].mads.enabled else tr("Controller: turn on steering first")
   return ""
 
 

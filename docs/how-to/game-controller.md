@@ -7,7 +7,7 @@ default, and not yet tried in a car. **Not for use from outside the car:** nothi
 
 1. Turn Jetlink off in **Settings > Models** and unplug the Jetson. The controller needs the comma's USB-C port.
 2. Plug the controller in **with a cable**. With a wireless one, a lost connection can look like a stick held still.
-3. With the car off, see over SSH whether the comma reads it. Nothing reaches the car:
+3. With the car off, see over SSH whether the comma reads it. Pull each trigger and move the stick; nothing reaches the car:
    `cd /data/openpilot && python -m openpilot.sunnypilot.lanpilot.gamepad check`
 4. Turn on **Settings > Steering > Game Controller Steering**. **Steer Without Cruise** must be on too, with
    **When to Steer > Steering on Brake** at Remain, or the steering stops whenever you brake.
@@ -15,14 +15,14 @@ default, and not yet tried in a car. **Not for use from outside the car:** nothi
 ## Use it
 
 1. With cruise off and the car in Drive, turn on steering with the lane keeping button.
-2. Below 3 mph, hold **L1** (LB on an Xbox controller, L2 on some PlayStation ones) and steer with the left stick.
-3. Keep your foot over the brake. Let go of the button, or turn the wheel by hand, and it stops steering. After a hand
-   on the wheel, press the button again.
+2. Below 3 mph, pull **both triggers**, keep them pulled, and steer with the left stick.
+3. Keep your foot over the brake. Let go of either trigger, or turn the wheel by hand, and it stops steering.
+   After a hand on the wheel, let go and pull both again.
 
-From the first press, lane keeping no longer steers. To get it back, turn steering off and on again.
+From the first pull, lane keeping no longer steers. To get it back, turn steering off and on again.
 
 It ends at 3.7 mph, when the controller is unplugged, and when cruise comes on. Then all steering is off, with a
-chime, until you turn it on again. It can't start again until the car is below 3 mph and you press the button anew.
+chime, until you turn it on again. It can't start again until the car is below 3 mph and you pull both triggers anew.
 
 ## What to expect
 

@@ -14,7 +14,8 @@ from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.car.helpers import convert_to_capnp
 from openpilot.sunnypilot.lanpilot import hand_steer
-from openpilot.sunnypilot.lanpilot.gamepad import ABS_X, BTN_TL, EV_ABS, EV_KEY, EV_SYN, EVENT, SYN_DROPPED, Gamepad, Reader, make_message, shape
+from openpilot.sunnypilot.lanpilot.gamepad import (ABS_X, ABS_Z, ABS_RZ, BTN_C, BTN_TL2, BTN_TR2, EV_ABS, EV_KEY, EV_SYN, EVENT, GENERIC_TRIGGERS,
+                                                   KEY_BYTES, SYN_DROPPED, Gamepad, Reader, Trigger, make_message, shape)
 from openpilot.sunnypilot.lanpilot.hand_steer import MAX_AGE, MAX_SPEED, PAD_SERVICE, STATE_SERVICE, State, guard
 from openpilot.sunnypilot.mads.tests.mads_harness import car_state, make_mads
 
@@ -289,7 +290,8 @@ class TestGamepad:
   @staticmethod
   def pad():
     pad = Gamepad.__new__(Gamepad)
-    pad.name, pad.x, pad.low, pad.high, pad.held = "test", 128, 0, 255, False
+    pad.name, pad.x, pad.low, pad.high = "test", 128, 0, 255
+    pad.triggers = Trigger(EV_ABS, ABS_Z, 0, 255), Trigger(EV_ABS, ABS_RZ, 0, 255)
     return pad
 
   @staticmethod
@@ -298,11 +300,48 @@ class TestGamepad:
 
   def test_events(self):
     pad = self.pad()
-    assert pad.handle(self.events((EV_ABS, ABS_X, 0), (EV_KEY, BTN_TL, 1), (EV_SYN, 0, 0)))
+    assert pad.handle(self.events((EV_ABS, ABS_X, 0), (EV_ABS, ABS_Z, 255), (EV_ABS, ABS_RZ, 255), (EV_SYN, 0, 0)))
     assert pad.steer == 1 and pad.held
-    assert pad.handle(self.events((EV_ABS, ABS_X, 255), (EV_KEY, BTN_TL, 0), (EV_ABS, ABS_X + 1, 0)))
+    assert pad.handle(self.events((EV_ABS, ABS_X, 255), (EV_ABS, ABS_RZ, 0), (EV_ABS, ABS_X + 1, 0)))
     assert pad.steer == -1 and not pad.held
     assert not pad.handle(self.events((EV_SYN, SYN_DROPPED, 0)))
+
+  @pytest.mark.parametrize("low, high", [(0, 255), (0, 1023), (-32768, 32767)])
+  def test_both_triggers_have_to_be_pulled(self, low, high):
+    pad = self.pad()
+    pad.triggers = Trigger(EV_ABS, ABS_Z, low, high), Trigger(EV_ABS, ABS_RZ, low, high)
+    assert not pad.held  # neither has reported
+    pad.handle(self.events((EV_ABS, ABS_Z, high)))
+    assert not pad.held
+    pad.handle(self.events((EV_ABS, ABS_RZ, high)))
+    assert pad.held
+    half = (low + high) // 2
+    pad.handle(self.events((EV_ABS, ABS_Z, half)))
+    assert pad.held
+    pad.handle(self.events((EV_ABS, ABS_Z, low + (high - low) // 4)))
+    assert not pad.held
+    pad.handle(self.events((EV_ABS, ABS_Z, half)))
+    assert not pad.held  # a half pull doesn't count again
+
+  @pytest.mark.parametrize("keys, axes, events", [
+    ((), (ABS_X, ABS_Z, ABS_RZ), [(EV_ABS, ABS_Z), (EV_ABS, ABS_RZ)]),  # Xbox, or PlayStation with its driver
+    ((BTN_TL2, BTN_TR2), (ABS_X,), [(EV_KEY, BTN_TL2), (EV_KEY, BTN_TR2)]),
+    ((BTN_C,), (ABS_X, ABS_Z, ABS_RZ), [(EV_KEY, code) for code in GENERIC_TRIGGERS]),  # there Z and RZ are the right stick
+  ])
+  def test_where_the_triggers_are(self, keys, axes, events):
+    def bits(codes, size):
+      return sum(1 << code for code in codes).to_bytes(size, "little")
+    pad = self.pad()
+    pad._axis = lambda code: (0, 0, 255, 0, 0, 0)
+    assert [t.event for t in pad._find_triggers(bits(keys, KEY_BYTES), bits(axes, 8))] == events
+
+  def test_dropped_events_keep_an_unreported_trigger_released(self):
+    pad = self.pad()
+    pad._axis = lambda code: (255, 0, 255, 0, 0, 0)
+    pad._ioctl = lambda number, size: bytes(size)
+    pad.triggers[0].report(0)
+    pad._sync()
+    assert pad.triggers[0].pulled and not pad.triggers[1].pulled
 
   def test_shape(self):
     assert shape(128, 0, 255) == 0 and shape(-32768, -32768, 32767) == 1 and shape(5, 5, 5) == 0

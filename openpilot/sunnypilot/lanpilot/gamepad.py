@@ -27,10 +27,14 @@ EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
 SYN_DROPPED = 3
 ABS_X = 0  # the left stick, on every controller
 BTN_SOUTH = 0x130  # only a gamepad has it, not a PlayStation controller's touchpad or motion sensors
-BTN_TL = 0x136  # L1 or LB. A PlayStation controller without its own driver has L2 here
+ABS_Z, ABS_RZ = 2, 5  # the triggers, where the controller has its own driver
+BTN_TL2, BTN_TR2 = 0x138, 0x139  # the same, on controllers whose triggers are only buttons
+BTN_C = 0x132  # a real one has no such button. A generic driver just counts up, and then the triggers are these two:
+GENERIC_TRIGGERS = (0x136, 0x137)
 KEY_BYTES = 96
 
 DEADZONE = 0.05
+PULLED, RELEASED = 0.6, 0.4  # of a trigger's travel
 EXPO = 0.4  # less near the center, for small corrections
 
 
@@ -48,14 +52,30 @@ def shape(value: int, low: int, high: int) -> float:
   return EXPO * x ** 3 + (1 - EXPO) * x
 
 
+class Trigger:
+  """Released until it reports: at the start the kernel's own value may only be a guess."""
+
+  def __init__(self, kind: int, code: int, low: int = 0, high: int = 1):
+    self.event = (kind, code)
+    self.low, self.high = low, high
+    self.reported = self.pulled = False
+
+  def report(self, value: int) -> None:
+    self.reported = True
+    travel = (value - self.low) / (self.high - self.low) if self.high > self.low else 0.
+    self.pulled = travel >= (RELEASED if self.pulled else PULLED)
+
+
 class Gamepad:
   """One open controller. Any OSError from it means that it is gone."""
 
   def __init__(self, path: Path):
     self.fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     try:
-      if not self._bit(self._ioctl(0x20 + EV_KEY, KEY_BYTES), BTN_SOUTH) or not self._bit(self._ioctl(0x20 + EV_ABS, 8), ABS_X):
+      keys, axes = self._ioctl(0x20 + EV_KEY, KEY_BYTES), self._ioctl(0x20 + EV_ABS, 8)
+      if not self._bit(keys, BTN_SOUTH) or not self._bit(axes, ABS_X):
         raise OSError(f"{path} is not a gamepad")
+      self.triggers = self._find_triggers(keys, axes)
       self.name = self._ioctl(0x06, 256).split(b"\0")[0].decode(errors="replace")
       self._sync()
     except OSError:
@@ -71,10 +91,27 @@ class Gamepad:
   def _bit(bits: bytes, n: int) -> bool:
     return bool(bits[n // 8] >> (n % 8) & 1)
 
+  def _find_triggers(self, keys: bytes, axes: bytes) -> tuple[Trigger, Trigger]:
+    if self._bit(keys, BTN_C):
+      left, right = GENERIC_TRIGGERS
+    elif self._bit(axes, ABS_Z) and self._bit(axes, ABS_RZ):
+      left_axis, right_axis = (Trigger(EV_ABS, code, *self._axis(code)[1:3]) for code in (ABS_Z, ABS_RZ))
+      return left_axis, right_axis
+    else:
+      left, right = BTN_TL2, BTN_TR2
+    return Trigger(EV_KEY, left), Trigger(EV_KEY, right)
+
+  def _axis(self, code: int) -> tuple[int, ...]:
+    return ABS_INFO.unpack(self._ioctl(0x40 + code, ABS_INFO.size))
+
   def _sync(self) -> None:
     """Where everything is now: events only tell what changes."""
-    self.x, self.low, self.high = ABS_INFO.unpack(self._ioctl(0x40 + ABS_X, ABS_INFO.size))[:3]
-    self.held = self._bit(self._ioctl(0x18, KEY_BYTES), BTN_TL)
+    self.x, self.low, self.high = self._axis(ABS_X)[:3]
+    keys = self._ioctl(0x18, KEY_BYTES)
+    for trigger in self.triggers:
+      if trigger.reported:
+        kind, code = trigger.event
+        trigger.report(self._axis(code)[0] if kind == EV_ABS else self._bit(keys, code))
 
   def handle(self, data: bytes) -> bool:
     """False if the kernel dropped events."""
@@ -83,9 +120,14 @@ class Gamepad:
         return False
       if (kind, code) == (EV_ABS, ABS_X):
         self.x = value
-      elif (kind, code) == (EV_KEY, BTN_TL):
-        self.held = value != 0
+      for trigger in self.triggers:
+        if trigger.event == (kind, code):
+          trigger.report(value)
     return True
+
+  @property
+  def held(self) -> bool:
+    return all(trigger.pulled for trigger in self.triggers)
 
   def update(self) -> None:
     while True:
@@ -150,7 +192,11 @@ def check() -> None:
   reader = Reader()
   while True:
     pad = reader.update()
-    print("no controller found" if pad is None else f"{pad.name}: steer {pad.steer:+.2f}, button {'held' if pad.held else 'not held'}")
+    if pad is None:
+      print("no controller found")
+    else:
+      left, right = ("pulled" if trigger.pulled else "released" for trigger in pad.triggers)
+      print(f"{pad.name}: steer {pad.steer:+.2f}, left trigger {left}, right trigger {right}")
     time.sleep(0.25)
 
 
