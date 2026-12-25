@@ -121,7 +121,7 @@ class Controls(ControlsExt):
     CC.latActive = _lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
     # with a game controller in charge of the steering, lane keeping is off (lanpilot/hand_steer.py)
-    self.hand_steer.update(self.sm, CC.latActive)
+    self.hand_steer.update(self.sm, CC.latActive, self.curvature)
     if self.hand_steer.owns_steering:
       CC.latActive = False
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and \
