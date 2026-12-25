@@ -1,7 +1,9 @@
 # Game controller steering
 
-Steer with a game controller from the driver's seat, below 4 mph, while you work the pedals. Experimental, off by
-default, and not yet tried in a car. **Not for use from outside the car:** nothing here can brake for you.
+Steer with a game controller from the driver's seat, below 4 mph, while you work the pedals. With alpha longitudinal,
+the controller can also crawl and stop the car. Experimental, off by
+default. Gas and brakes are not yet tried in a car. **Not for use from outside the car:** if the controller, the comma or its
+software fails, only your foot can brake.
 
 ## Set it up
 
@@ -21,8 +23,28 @@ default, and not yet tried in a car. **Not for use from outside the car:** nothi
 
 From the first pull, lane keeping no longer steers. To get it back, turn steering off and on again.
 
-It ends at 3.7 mph, when the controller is unplugged, and when cruise comes on. Then all steering is off, with a
+It ends at 3.7 mph, when the controller is unplugged, and when the car's own cruise comes on. Then all steering is off, with a
 chime, until you turn it on again. It can't start again until the car is below 3 mph and you pull both triggers anew.
+
+## Gas and brakes
+
+Only with alpha longitudinal, so **the factory collision warning and braking are off**, and not in family mode. It does
+not brake for people, cars, walls or anything else. Keep your foot over the brake the whole time.
+
+1. Stop with your foot on the brake, cruise main on. Turn on steering and pull both triggers.
+2. Press **SET**, with the triggers still pulled and the right stick in the middle. In this order: with a controller plugged
+   in, SET does nothing below 3 mph until the triggers have been pulled.
+3. Let go of the brake. The car should hold still.
+4. Right stick **up** to crawl, at most 2.5 mph. How far you push is how fast. In the **middle** the car stops and holds.
+   **Down** stops it harder.
+
+Let go of either trigger, turn the wheel by hand, or unplug the controller, and the car brakes to a stop and holds.
+
+**To take over, press the brake pedal.** That turns cruise off, and from then on nothing holds the car: it creeps when
+you let go. Steering by controller goes on until you turn it off. Put the car in Park before you get out.
+
+If it ends while it drives (unplugged, 3.7 mph, the setting off), it stops the car and holds it until you press the
+brake or the gas pedal, or cancel cruise.
 
 ## What to expect
 
@@ -37,4 +59,8 @@ Two programs on the comma check it 100 times a second: `controlsd`, which decide
 goes to the car. They use the faster of the two speeds they have, and stop at 3.7 mph to leave room for the delay.
 
 The panda, the separate safety chip, does **not** know this limit. To it, these commands look like lane keeping. It
-still caps the torque and how fast it changes. And the limit is on the steering only: it does not slow the car down.
+still caps the torque and how fast it changes, and gas and brakes at what openpilot may always use (2.0 and -3.5 m/s²).
+It also turns gas and brakes off when you press the brake.
+
+Above 2.5 mph the controller never adds gas, and at 3.7 it brakes to a stop. That is a command, not a guarantee: with
+your foot on the gas, or if the comma's software stops, nothing slows the car, and it creeps by itself.

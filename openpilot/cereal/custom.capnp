@@ -523,11 +523,14 @@ struct CustomReserved16 @0xfc6241ed8877b611 {
 struct CustomReserved17 @0xa30662f84033036c {
 }
 
-# LanPilot: steering with a game controller (sunnypilot/lanpilot/hand_steer.py), sent by controlsd while its setting is
+# LanPilot: driving with a game controller (sunnypilot/lanpilot/hand_steer.py), sent by controlsd while its setting is
 # on. The service is customReserved18.
 struct CustomReserved18 @0xc86a3d38d13eb3ef {
   state @0 :State;
   torque @1 :Float32;  # what the stick asks for, 1 is full left
+  held @2 :Bool;       # both triggers are pulled, and nothing has interrupted them
+  drivesSpeed @3 :Bool;  # gas and brakes are the controller's too
+  accel @4 :Float32;   # what that asks for, m/s^2
 
   enum State {
     off @0;
@@ -535,6 +538,7 @@ struct CustomReserved18 @0xc86a3d38d13eb3ef {
     waiting @2;   # the controller has the steering, and its triggers are not both pulled
     steering @3;
     ended @4;     # too fast, unplugged or cruise on: no steering at all until it is turned on again
+    stopping @5;  # the same with openpilot on gas and brakes: it stops the car and holds it until the driver takes over
   }
 }
 

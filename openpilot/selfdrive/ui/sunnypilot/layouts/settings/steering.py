@@ -73,9 +73,10 @@ class SteeringLayout(Widget):
     self._game_controller = toggle_item_sp(
       param="GameController",
       title=lambda: tr("Game Controller Steering (Experimental)"),
-      description=lambda: tr("Steer with a controller plugged into the comma, from the driver's seat, below 4 mph. You work the pedals. " +
+      description=lambda: tr("Steer with a controller plugged into the comma, from the driver's seat, below 4 mph. " +
+                             "You work the pedals, or with alpha longitudinal the right stick crawls and stops. " +
                              "Keep both triggers pulled and use the left stick. It ends at 3.7 mph and " +
-                             "leaves all steering to you. Needs Steer Without Cruise on, cruise off, and Jetlink off, as the " +
+                             "leaves all steering to you. Needs Steer Without Cruise on and Jetlink off, as the " +
                              "Jetson uses the same port."),
     )
     # zoompilot: BlinkerPauseLateralControl is the step below the slowest speed
