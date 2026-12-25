@@ -45,7 +45,8 @@ same frame as the button events and the setpoint writer. It reuses the upstream
   dash reaching the limit resolves nothing here: on ICBM cars the servo moves it.
 - `active`: a limit change prompts when `confirm_needed_for_change` says so (below the
   confirm speed threshold every change prompts; at or above it a new target above the
-  threshold auto-applies and only announces).
+  threshold auto-applies and only announces). A source that blanks and comes back with the
+  same limit is not a change: the session and its cap stay as they are.
 - `SpeedLimitAutoLower` (off by default): the set speed follows limits down and every rise is
   asked for, at any speed (`confirm_needed_for_change` is not consulted).
   - A lower limit activates from any state and is written into `v_cruise` (`_follow_down`), so

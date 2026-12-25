@@ -153,11 +153,11 @@ class CruiseArbiter:
 
   @property
   def _limit_changed(self) -> bool:
+    # a sign reading that blanks and comes back is not a new limit: what the driver answered or
+    # picked over the old one stands
     if self.auto_lower:
-      # a sign reading that blanks and comes back is not a new limit: the speed the driver
-      # picked over the old one stands
       return self._has_limit and self._target_conv() != self._target_conv_prev
-    return self._has_limit and self._speed_limit != self._speed_limit_prev
+    return self._has_limit and self._speed_limit > 0. and self._speed_limit != self._speed_limit_prev
 
   def _set_state(self, state, announce=False):
     self.state = state
@@ -397,7 +397,8 @@ class CruiseArbiter:
     elif self.state != SessionState.preActive:  # a prompt keeps its frozen hold
       self.v_cap = V_CRUISE_UNSET
 
-    self._speed_limit_prev = self._speed_limit
+    if self._speed_limit > 0.:
+      self._speed_limit_prev = self._speed_limit
     self._target_conv_prev = self._target_conv()
     self.long_enabled_prev = long_enabled
     return v_cruise_kph
