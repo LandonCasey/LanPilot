@@ -15,7 +15,7 @@ from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.car.helpers import convert_to_capnp
 from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.sunnypilot.lanpilot import hand_steer
-from openpilot.sunnypilot.lanpilot.gamepad import (ABS_RY, ABS_X, ABS_Z, ABS_RZ, BTN_C, BTN_TL2, BTN_TR2, EV_ABS, EV_KEY, EV_SYN, EVENT, GENERIC_TRIGGERS,
+from openpilot.sunnypilot.lanpilot.gamepad import (ABS_RY, ABS_X, ABS_Z, ABS_RZ, BTN_C, BTN_TL2, EV_ABS, EV_KEY, EV_SYN, EVENT, GENERIC_LEFT_TRIGGER,
                                                    KEY_BYTES, SYN_DROPPED, Gamepad, Reader, Stick, Trigger, make_message, shape)
 from openpilot.sunnypilot.lanpilot.hand_steer import (END_SPEEDS, MAX_AGE, MAX_SPEED, PAD_SERVICE, SPEED_PARAM, STATE_SERVICE, TOP_SPEEDS, TURN_LIMIT,
                                                       State, cruise_events, guard)
@@ -188,7 +188,7 @@ class TestSteering:
 
 
 class TestSpeedLimit:
-  @pytest.mark.parametrize("step, limit", [(0, 4), (1, 6.5), (2, 9), (3, 11), (4, 4), (-1, 4), (None, 4), (99, 4)])
+  @pytest.mark.parametrize("step, limit", [(0, 4), (1, 6.5), (2, 9), (3, 11), (4, 16), (5, 4), (-1, 4), (None, 4), (99, 4)])
   def test_never_above_the_limit(self, drive, step, limit):
     """Every speed up to 80 mph, with the button held and the stick over. What is not a setting is the slowest."""
     drive.follow = False  # even if nothing turns MADS off
@@ -209,7 +209,7 @@ class TestSpeedLimit:
     assert drive.state == State.ready and drive.torque <= 0  # lane keeping's, to the right
 
   def test_every_setting_ends_below_the_most_there_is(self):
-    assert max(TOP_SPEEDS) == pytest.approx(10 * CV.MPH_TO_MS) and max(END_SPEEDS) < MAX_SPEED == pytest.approx(11 * CV.MPH_TO_MS)
+    assert max(TOP_SPEEDS) == pytest.approx(15 * CV.MPH_TO_MS) and max(END_SPEEDS) < MAX_SPEED == pytest.approx(16 * CV.MPH_TO_MS)
     assert all(top < end for top, end in zip(TOP_SPEEDS, END_SPEEDS, strict=True))
 
   def test_the_setting_is_read_and_off_the_slowest_by_default(self, drive):
@@ -236,11 +236,30 @@ class TestSpeedLimit:
       drive.mph = mph
       for side in (1, -1):
         drive.wheel_angle, drive.stick = side * lock, side
+        drive.step(100)  # it stands still there
         assert drive.step().torque == side * kept, mph
         drive.stick = -side  # back out of it is free
         assert drive.step().torque == -side
     drive.wheel_angle, drive.stick = 90., 1.  # a wide turn at 10 mph
+    drive.step(100)
     assert drive.step().torque == 1
+
+  @pytest.mark.parametrize("step", [3, 4])
+  def test_the_stick_thrown_over_at_speed(self, drive, step):
+    """With a wheel that nothing holds back: 400 degrees/s at full torque, which the car lets in and out at its own pace."""
+    drive.follow = False
+    drive.setting(step)
+    drive.mph = 2.
+    drive.hold(1.)
+    drive.mph = TOP_SPEEDS[step] * CV.MS_TO_MPH
+    torque = rate = most = 0.
+    for _ in range(400):
+      drive.step()
+      torque += min(max(drive.torque * 384 - torque, -7), 3)
+      rate += (400 * torque / 384 - rate) * DT_CTRL / 0.1
+      drive.wheel_angle += rate * DT_CTRL
+      most = max(most, (drive.mph * CV.MPH_TO_MS) ** 2 * abs(drive.controls.curvature))
+    assert 1.5 < most < 3.  # m/s^2, what openpilot itself may ask for at most
 
   def test_a_button_held_from_a_higher_speed_does_not_start_it(self, drive):
     drive.mph = 10
@@ -307,7 +326,7 @@ class TestLosingIt:
 
 @pytest.fixture
 def crawl():
-  """Alpha longitudinal, standing, triggers pulled first and cruise after."""
+  """Alpha longitudinal, standing, trigger pulled first and cruise after."""
   with OpenpilotPrefix():
     drive = Drive(alpha_long=True)
     drive.mph = 0.
@@ -333,6 +352,22 @@ class TestGasAndBrakes:
     assert 1 < crawl.roll(8)[-1] < 2
     crawl.crawl = 0.
     assert crawl.roll(5)[-1] == 0
+
+  def test_set_with_the_trigger_let_go_and_only_once(self):
+    with OpenpilotPrefix():
+      drive = Drive(alpha_long=True)
+      drive.mph = 0.
+      drive.hold(0.)
+      drive.held = False
+      drive.step(50)
+      drive.cruise = True
+      drive.crawl = 1.
+      assert max(drive.roll(3)) == 0  # nothing moves without the trigger
+      for _ in range(2):  # cruise stays on
+        drive.hold(0.)
+        assert drive.roll(6)[-1] > 2
+        drive.held = False
+        assert drive.roll(5)[-1] == 0
 
   def test_down_stops_sooner(self, crawl):
     way = {}
@@ -369,11 +404,11 @@ class TestGasAndBrakes:
     crawl.hand_on_wheel, crawl.plugged_in, crawl.sending, crawl.mads = False, True, True, True
     assert max(crawl.roll(5)) < 0.1
 
-  @pytest.mark.parametrize("step, middle, let_go, down", [(0, 1.5, 1.2, 1.2), (1, 4., 3., 2.5), (2, 7.5, 5.5, 4.5), (3, 11., 7.5, 6.5)])
+  @pytest.mark.parametrize("step, middle, let_go, down", [(0, 1.5, 1.2, 1.2), (1, 4., 3., 2.5), (2, 7.5, 5.5, 4.5), (3, 11., 7.5, 6.5), (4, 19., 13.5, 12.)])
   def test_each_setting_keeps_its_speed_and_stops(self, crawl, step, middle, let_go, down):
     """The ways to a stop in m, which docs/how-to/game-controller.md gives."""
     mph = TOP_SPEEDS[step] * CV.MS_TO_MPH
-    # it stands with the triggers pulled, so the setting needs a new start
+    # it stands with the trigger pulled, so the setting needs a new start
     crawl.cruise = crawl.mads = False
     crawl.setting(step).step(3)
     crawl.mads = True
@@ -519,7 +554,7 @@ class TestGamepad:
     pad = Gamepad.__new__(Gamepad)
     pad.name = "test"
     pad.steering, pad.speed = Stick(ABS_X, 0, 255), Stick(ABS_RY, 0, 255)
-    pad.triggers = Trigger(EV_ABS, ABS_Z, 0, 255), Trigger(EV_ABS, ABS_RZ, 0, 255)
+    pad.trigger = Trigger(EV_ABS, ABS_Z, 0, 255)
     return pad
 
   @staticmethod
@@ -528,9 +563,9 @@ class TestGamepad:
 
   def test_events(self):
     pad = self.pad()
-    assert pad.handle(self.events((EV_ABS, ABS_X, 0), (EV_ABS, ABS_Z, 255), (EV_ABS, ABS_RZ, 255), (EV_SYN, 0, 0)))
+    assert pad.handle(self.events((EV_ABS, ABS_X, 0), (EV_ABS, ABS_Z, 255), (EV_SYN, 0, 0)))
     assert pad.steering.position == 1 and pad.held
-    assert pad.handle(self.events((EV_ABS, ABS_X, 255), (EV_ABS, ABS_RZ, 0), (EV_ABS, ABS_X + 1, 0)))
+    assert pad.handle(self.events((EV_ABS, ABS_X, 255), (EV_ABS, ABS_Z, 0), (EV_ABS, ABS_X + 1, 0)))
     assert pad.steering.position == -1 and not pad.held
     assert pad.handle(self.events((EV_ABS, ABS_RY, 0)))
     assert pad.speed.position == 1  # up
@@ -544,41 +579,38 @@ class TestGamepad:
     assert pad.steering.position == pad.speed.position == 0
 
   @pytest.mark.parametrize("low, high", [(0, 255), (0, 1023), (-32768, 32767)])
-  def test_both_triggers_have_to_be_pulled(self, low, high):
+  def test_the_left_trigger_alone(self, low, high):
     pad = self.pad()
-    pad.triggers = Trigger(EV_ABS, ABS_Z, low, high), Trigger(EV_ABS, ABS_RZ, low, high)
-    assert not pad.held  # neither has reported
-    pad.handle(self.events((EV_ABS, ABS_Z, high)))
-    assert not pad.held
+    pad.trigger = Trigger(EV_ABS, ABS_Z, low, high)
+    assert not pad.held  # it has not reported
     pad.handle(self.events((EV_ABS, ABS_RZ, high)))
-    assert pad.held
+    assert not pad.held  # the right one
     half = (low + high) // 2
-    pad.handle(self.events((EV_ABS, ABS_Z, half)))
-    assert pad.held
-    pad.handle(self.events((EV_ABS, ABS_Z, low + (high - low) // 4)))
-    assert not pad.held
-    pad.handle(self.events((EV_ABS, ABS_Z, half)))
-    assert not pad.held  # a half pull doesn't count again
+    for value, held in ((high, True), (half, True), (low + (high - low) // 4, False), (half, False)):  # a half pull doesn't count again
+      pad.handle(self.events((EV_ABS, ABS_Z, value)))
+      assert pad.held == held
 
-  @pytest.mark.parametrize("keys, axes, events", [
-    ((), (ABS_X, ABS_Z, ABS_RZ), [(EV_ABS, ABS_Z), (EV_ABS, ABS_RZ)]),  # Xbox, or PlayStation with its driver
-    ((BTN_TL2, BTN_TR2), (ABS_X,), [(EV_KEY, BTN_TL2), (EV_KEY, BTN_TR2)]),
-    ((BTN_C,), (ABS_X, ABS_Z, ABS_RZ), [(EV_KEY, code) for code in GENERIC_TRIGGERS]),  # there Z and RZ are the right stick
+  @pytest.mark.parametrize("keys, axes, event", [
+    ((), (ABS_X, ABS_Z, ABS_RZ), (EV_ABS, ABS_Z)),  # Xbox, or PlayStation with its driver
+    ((BTN_TL2,), (ABS_X,), (EV_KEY, BTN_TL2)),
+    ((BTN_C,), (ABS_X, ABS_Z, ABS_RZ), (EV_KEY, GENERIC_LEFT_TRIGGER)),  # there Z and RZ are the right stick
   ])
-  def test_where_the_triggers_are(self, keys, axes, events):
+  def test_where_the_trigger_is(self, keys, axes, event):
     def bits(codes, size):
       return sum(1 << code for code in codes).to_bytes(size, "little")
     pad = self.pad()
     pad._axis = lambda code: (0, 0, 255, 0, 0, 0)
-    assert [t.event for t in pad._find_triggers(bits(keys, KEY_BYTES), bits(axes, 8))] == events
+    assert pad._find_trigger(bits(keys, KEY_BYTES), bits(axes, 8)).event == event
 
   def test_dropped_events_keep_an_unreported_trigger_released(self):
     pad = self.pad()
     pad._axis = lambda code: (255, 0, 255, 0, 0, 0)
     pad._ioctl = lambda number, size: bytes(size)
-    pad.triggers[0].report(0)
     pad._sync()
-    assert pad.triggers[0].pulled and not pad.triggers[1].pulled
+    assert not pad.held
+    pad.trigger.report(0)
+    pad._sync()
+    assert pad.held
 
   def test_shape(self):
     assert shape(128, 0, 255) == 0 and shape(-32768, -32768, 32767) == 1 and shape(5, 5, 5) == 0

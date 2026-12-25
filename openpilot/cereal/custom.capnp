@@ -528,7 +528,7 @@ struct CustomReserved17 @0xa30662f84033036c {
 struct CustomReserved18 @0xc86a3d38d13eb3ef {
   state @0 :State;
   torque @1 :Float32;  # what the stick asks for, 1 is full left
-  held @2 :Bool;       # both triggers are pulled, and nothing has interrupted them
+  held @2 :Bool;       # the left trigger is pulled, and nothing has interrupted it
   drivesSpeed @3 :Bool;  # gas and brakes are the controller's too
   accel @4 :Float32;   # what that asks for, m/s^2
   endSpeed @5 :Float32;  # m/s, where it ends with the present setting
@@ -536,7 +536,7 @@ struct CustomReserved18 @0xc86a3d38d13eb3ef {
   enum State {
     off @0;
     ready @1;     # a controller is plugged in, lane keeping is as usual
-    waiting @2;   # the controller has the steering, and its triggers are not both pulled
+    waiting @2;   # the controller has the steering, and its left trigger is not pulled
     steering @3;
     ended @4;     # too fast, unplugged or cruise on: no steering at all until it is turned on again
     stopping @5;  # the same with openpilot on gas and brakes: it stops the car and holds it until the driver takes over

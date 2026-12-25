@@ -1,9 +1,9 @@
 """
 Driving with a game controller, from the driver's seat, at low speed: the left stick steers, and with openpilot's
 cruise on, the right stick works gas and brakes. Otherwise the driver works the pedals. How fast is a setting, from a
-crawl to 10 mph. No setting allows it above MAX_SPEED.
+crawl to 15 mph. No setting allows it above MAX_SPEED.
 
-It takes the steering over from lane keeping when the driver first pulls both of the controller's triggers, and gives it back
+It takes the steering over from lane keeping when the driver first pulls the controller's left trigger, and gives it back
 only through a full disengage. So nothing steers by itself after it ends: not at the speed limit, not when the
 controller is unplugged.
 
@@ -11,7 +11,7 @@ controlsd decides (HandSteer). card, which sends the commands to the car, checks
 speeds it has just read (guard). The panda can't tell these commands from openpilot's own, so it does not know the limit.
 
 Gas and brakes need alpha longitudinal, and cruise turned on after the controller has taken the steering. The right
-stick is the speed: up goes, the middle is a stop, down stops harder. Without both triggers, or the controller,
+stick is the speed: up goes, the middle is a stop, down stops harder. Without the trigger, or the controller,
 the car is stopped and held until the driver brakes, which turns cruise off as always. openpilot's own planner, and its set
 speed with it, never gets gas and brakes back from it: only cruise turned off ends it.
 """
@@ -31,31 +31,33 @@ State = custom.CustomReserved18.State
 OpenpilotState = log.SelfdriveState.OpenpilotState
 EventName = log.OnroadEvent.EventName
 
-MAX_SPEED = 11.0 * CV.MPH_TO_MS  # never above this, whatever the setting
+MAX_SPEED = 16.0 * CV.MPH_TO_MS  # never above this, whatever the setting
 # the setting: how fast it goes with the right stick all the way up, and where it ends, also with the driver on the pedals
-TOP_SPEEDS = tuple(mph * CV.MPH_TO_MS for mph in (2.5, 5.0, 7.5, 10.0))
-END_SPEEDS = tuple(mph * CV.MPH_TO_MS for mph in (3.7, 6.2, 8.7, 10.7))  # so that the steering is out before MAX_SPEED
+TOP_SPEEDS = tuple(mph * CV.MPH_TO_MS for mph in (2.5, 5.0, 7.5, 10.0, 15.0))
+END_SPEEDS = tuple(mph * CV.MPH_TO_MS for mph in (3.7, 6.2, 8.7, 10.7, 15.7))  # so that the steering is out before MAX_SPEED
 SPEED_PARAM = "GameControllerSpeed"  # an index into these
 START_SPEED = 3.0 * CV.MPH_TO_MS
 SLOWEST = 0.4  # m/s; the wheel speeds can't tell less from standing
 STOPPED = 0.3  # m/s
-GAS = (0.5, 0.8, 0.8, 0.8)  # m/s^2 at most, by setting
-# m/s^2, at the lowest END_SPEEDS and below, and at 10 mph: the way to a stop grows with the square of the speed
-BRAKE_SPEEDS = (END_SPEEDS[0], TOP_SPEEDS[-1])
-BRAKE = (1.0, 1.5)  # stick in the middle
-FULL_BRAKE = (2.0, 3.0)  # stick all the way down
-LET_GO_BRAKE = (1.5, 2.5)  # triggers released, or the controller lost
+GAS = (0.5, 0.8, 0.8, 0.8, 1.0)  # m/s^2 at most, by setting
+# m/s^2, at the lowest END_SPEEDS and below, at 10 and at 15 mph: the way to a stop grows with the square of the speed
+BRAKE_SPEEDS = (END_SPEEDS[0], TOP_SPEEDS[3], TOP_SPEEDS[4])
+BRAKE = (1.0, 1.5, 2.0)  # stick in the middle
+FULL_BRAKE = (2.0, 3.0, 3.5)  # stick all the way down
+LET_GO_BRAKE = (1.5, 2.5, 3.0)  # trigger released, or the controller lost
 # a stop that takes longer than these is on a steep hill, and brakes harder and harder
 SLOW_STOP, SLOW_LET_GO_STOP = 6.0, 3.0  # s
 HARDER = 0.5  # m/s^2 per s
-HARDEST = 3.0
+HARDEST = 3.5
 END_OF_STOP = 0.4  # at least, so that a stop doesn't drag on
 GAIN = 1.0  # m/s^2 per m/s
 GAIN_TOO_FAST = 2.0  # downhill
 JERK_UP, JERK_DOWN = 1.0, 5.0  # m/s^3
 
-# Sideways, m/s^2. The wheel all the way over would be over 4 at 10 mph. Never reached below 6 mph.
+# Sideways, m/s^2. The wheel all the way over would be over 4 at 10 mph, and 10 at 15. Never reached below 6 mph.
 TURN_EASE, TURN_LIMIT = 1.5, 2.5  # torque that tightens the turn fades out from one to the other
+TURN_LEAD = 0.5  # s that the wheel is taken to go on turning: the car lets torque out that slowly
+RATE_FILTER = 0.1  # s
 TURN_SLOWDOWN = 2.0  # the right stick goes no faster than this
 
 MAX_AGE = 10  # frames at 100 Hz that a message may be old
@@ -89,9 +91,11 @@ class HandSteer:
     self.drives_speed = False  # gas and brakes are ours, not the planner's
     self.accel = 0.
     self.should_stop = False
+    self._last_curvature = 0.
+    self._curvature_rate = 0.
     self._stop_time = 0.  # s that it has been braking to a stop
     self._sent = State.off
-    self._held = True  # triggers already pulled when the controller shows up doesn't count
+    self._held = True  # a trigger already pulled when the controller shows up doesn't count
     self._armed = False  # pulled anew, and not interrupted since
 
   @property
@@ -108,6 +112,9 @@ class HandSteer:
     if not self.owns_steering:
       self._step = speed_step(self.wanted_step)
     CS = sm["carState"]
+    rate = (curvature - self._last_curvature) / DT_CTRL
+    self._last_curvature = curvature
+    self._curvature_rate += (rate - self._curvature_rate) * DT_CTRL / RATE_FILTER
     pad = sm[PAD_SERVICE]
     plugged_in = is_fresh(sm, PAD_SERVICE) and sm.valid[PAD_SERVICE] and len(pad.axes) == 2 and len(pad.buttons) == 1
     held = plugged_in and pad.buttons[0]
@@ -143,11 +150,11 @@ class HandSteer:
     self.drives_speed = self.owns_steering and cruise and self._long_car
     self._plan_speed(CS, pad.axes[0] if self._may_move(sm, CS) else None, curvature)
 
-  @staticmethod
-  def _ease_turn(torque: float, v: float, curvature: float) -> float:
+  def _ease_turn(self, torque: float, v: float, curvature: float) -> float:
     if torque * curvature >= 0:  # torque is to the left
       return torque
-    return torque * float(np.interp(v ** 2 * abs(curvature), (TURN_EASE, TURN_LIMIT), (1., 0.)))
+    tightening = max(math.copysign(1., curvature) * self._curvature_rate, 0.)
+    return torque * float(np.interp(v ** 2 * (abs(curvature) + TURN_LEAD * tightening), (TURN_EASE, TURN_LIMIT), (1., 0.)))
 
   def _may_move(self, sm, CS) -> bool:
     return (self.state in (State.waiting, State.steering) and self._armed and sm["selfdriveStateSP"].mads.active and
@@ -223,7 +230,7 @@ def cruise_events(events, CP, CS, sm) -> None:
     return
   state = sm[STATE_SERVICE].state
   if state == State.ready and car_speed(CS) < sm[STATE_SERVICE].endSpeed:
-    # cruise before the triggers would have openpilot drive off to its set speed, 25 mph, instead of the controller
+    # cruise before the trigger would have openpilot drive off to its set speed, 25 mph, instead of the controller
     events.remove(EventName.buttonEnable)
   elif state == State.stopping and CS.gasPressed:
     events.add(EventName.buttonCancel)  # the driver takes over
