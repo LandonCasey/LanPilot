@@ -137,6 +137,7 @@ class SchoolHours:
     self.now = now
     self._limit = 0
     self._dropped = False
+    self.in_force = False  # the limit is the speed of a zone the car is in, during its hours
     self._carried = 0.0
     self._heading = 0.0  # when the reading was last dropped in the zone
     self._dropped_for: list[SchoolZone] = []
@@ -161,7 +162,7 @@ class SchoolHours:
 
     limit_mph = round(limit * CV.MS_TO_MPH)
     if limit_mph != self._limit:
-      self._limit, self._dropped, self._next_check = limit_mph, False, 0.0
+      self._limit, self._dropped, self.in_force, self._next_check = limit_mph, False, False, 0.0
     if limit_mph <= 0:
       return limit
 
@@ -170,6 +171,9 @@ class SchoolHours:
       here = self._here(limit_mph, *position, max(ahead, SIGN_REACH)) if position is not None else []
       if here and position is not None:
         self._dropped, self._carried, self._heading, self._dropped_for = self._off_hours(here), 0.0, position[2], here
+        self.in_force = not self._dropped
+      elif position is not None and self.in_force:
+        self.in_force = False  # out of the zone
       elif self._dropped and not self._off_hours(self._dropped_for):
         self._dropped = False  # its hours began while stopped or without GPS
       elif position is not None and math.cos(math.radians(position[2] - self._heading)) < math.cos(math.radians(ROAD_ANGLE)):

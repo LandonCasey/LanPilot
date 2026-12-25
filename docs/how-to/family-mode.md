@@ -13,6 +13,7 @@ Family mode leaves what zoompilot and sunnypilot have, as you set it, and turns 
 | Slow Without Asking | off. Speed Limit: Assist works as in zoompilot, and asks |
 | Ask to Pass, Parking Guide, Game Controller Steering | off |
 | Saved turns and stop signs on the screen | hidden, no chime |
+| Speeds marked in the map app | not used |
 | School zones from the map app | not used, so a school limit counts at all hours |
 | Slow for Curves: Map | off only while Jetson GPS Receiver is on, as it would slow by that position |
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { after, before, test } from "node:test";
-import { decodeTrack, heading, limitKind, mergeTurns, MPH, nearest, pathAlong, runs, speedKind } from "../public/geo.js";
+import { covers, decodeTrack, heading, limitKind, mergeTurns, MPH, nearest, pathAlong, roadRuns, runs, speedKind } from "../public/geo.js";
 import { cleanMark } from "../src/validate.js";
 import { deviceToken, ownerToken, start, strangerToken, token } from "./harness.js";
 
@@ -157,16 +157,34 @@ test("a mark's name and speed can be changed, only by the owner", async () => {
   await call(`/api/marks/${id}`, { method: "DELETE" });
 });
 
-test("the comma reads the turns, stop signs and school zones that are on, and no other marks", async () => {
+test("the comma reads the marks that are on", async () => {
   const made = [];
   for (const body of [turnMark, { ...turnMark, name: "Off" }, speedMark, stopMark, schoolMark]) made.push(await (await call("/api/marks", { method: "POST", body })).json());
   await call(`/api/marks/${made[1].id}`, { method: "PATCH", body: { enabled: false } });
   const seen = await (await call("/api/marks", { as: deviceToken() })).json();
-  assert.deepEqual(seen.sort((a, b) => a.kind.localeCompare(b.kind)), [schoolMark, stopMark, turnMark].map((m) => ({ enabled: true, ...m })));
+  assert.deepEqual(seen.sort((a, b) => a.kind.localeCompare(b.kind)), [schoolMark, speedMark, stopMark, turnMark].map((m) => ({ enabled: true, ...m })));
   assert.equal(await status("/api/marks", { method: "POST", body: { ...stopMark, at: [100, 0] } }), 400);
   assert.equal(await status("/api/marks", { method: "POST", as: deviceToken(), body: turnMark }), 403);
   assert.equal(await status(`/api/marks/${made[0].id}`, { method: "DELETE", as: deviceToken() }), 403);
   for (const { id } of made) await call(`/api/marks/${id}`, { method: "DELETE" });
+});
+
+test("a drive splits into its named roads", () => {
+  const rows = [];
+  const add = (road, n) => { for (let i = 0; i < n; i++) rows.push({ road, lat: 39 + rows.length * 0.0002, lon: -98 }); };
+  add("Main", 20); add("Crossing", 2); add("", 3); add("Main", 15); add("Oak", 30); add("", 20); add("Oak", 5);
+  assert.deepEqual(roadRuns(rows).map(({ road, from, to }) => [road, from, to]), [["Main", 0, 39], ["Oak", 40, 69], ["Oak", 90, 94]]);
+  assert.ok(Math.abs(roadRuns(rows)[0].meters - 39 * 22.24) < 1);
+});
+
+test("a marked road is found by place and direction", () => {
+  const mark = { path: [[39, -98], [39.01, -98]], both_ways: false };
+  assert.ok(covers(mark, [39.005, -98.0001], 5));
+  assert.ok(!covers(mark, [39.005, -98.001], 5)); // 86 m beside it
+  assert.ok(!covers(mark, [39.005, -98], 180));
+  assert.ok(covers({ ...mark, both_ways: true }, [39.005, -98], 180));
+  assert.ok(!covers({ ...mark, both_ways: true }, [39.005, -98], 90));
+  assert.ok(!covers(mark, [39.012, -98], 0));
 });
 
 test("the same turn in several drives becomes one", () => {

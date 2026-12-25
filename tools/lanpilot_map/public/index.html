@@ -15,7 +15,6 @@
 <header>
   <img src="icon.png" alt="" width="32" height="32">
   <h1>LanPilot map</h1>
-  <span class="note">Record only</span>
 </header>
 
 <main>
@@ -62,7 +61,8 @@
       <button id="add-stop" type="button" class="primary">Mark a stop sign</button>
       <button id="add-school" type="button" class="primary">Mark a school zone</button>
     </div>
-    <p class="quiet">The comma shows your turns and stop signs as you come up to them, a few minutes after you save them. Turn a mark off to hide it. The car doesn't slow down or steer for marks.</p>
+    <p class="quiet">The comma shows your turns and stop signs as you come up to them, a few minutes after you save them. Turn a mark off to hide it. The car doesn't slow down or steer for turns and stop signs.</p>
+    <p class="quiet">Speeds count as the posted limit on that road, for whatever Speed Limit is set to on the comma. This needs the marked speeds update on the comma, and new ones count the next time the car starts. Family Mode ignores them.</p>
     <p class="quiet">School zones tell speed assist to ignore the school speed outside the hours you enter. This needs the school zone update on the comma.</p>
     <ul id="mark-list" class="list"></ul>
     <p id="marks-empty" class="empty" hidden>No marks yet. Open a drive first to mark along the road you drove.</p>
@@ -85,6 +85,7 @@
       <button id="side-right" type="button" aria-pressed="false">Right</button>
     </div>
     <label id="both-ways-row" class="check"><input id="both-ways" type="checkbox"> Same limit in the other direction</label>
+    <p id="speed-note" class="quiet">The car can act on this number, so copy it from the sign.</p>
     <fieldset id="school-days">
       <legend>Days</legend>
       <div id="day-list" class="days"></div>

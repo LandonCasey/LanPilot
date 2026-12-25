@@ -1,4 +1,4 @@
-import { compass, decodeTrack, distance, heading, limitKind, LIMITS, mergeTurns, miles, nearest, pathAlong, runs, sameTurn, speedKind, SPEEDS, toMph } from "./geo.js";
+import { compass, covers, decodeTrack, distance, heading, limitKind, LIMITS, mergeTurns, miles, nearest, pathAlong, roadRuns, runs, sameTurn, speedKind, SPEEDS, toMph } from "./geo.js";
 
 const L = window.L;
 const $ = (id) => document.getElementById(id);
@@ -154,12 +154,50 @@ function popup(at, title, facts, ...extra) {
 const limit = (v) => (toMph(v) ? `${toMph(v)} mph` : "none seen");
 
 function showPoint(row) {
+  const index = open.rows.indexOf(row);
+  const run = roadRuns(open.rows).find((r) => r.from <= index && index <= r.to && r.to > r.from);
   popup([row.lat, row.lon], row.road || "Unnamed road", [
     ["Your speed", `${toMph(row.v)} mph`],
     ["Limit from car", limit(row.car)],
     ["Limit from map", limit(row.map)],
     ["Cruise set to", row.set ? `${toMph(row.set)} mph` : "off"],
-  ]);
+  ], ...(run ? [roadButton(run, "Mark this road's speed")] : []));
+}
+
+const MIN_ROAD_METERS = 300;
+
+// The marked speed for the middle of a road that was driven.
+function speedOn({ from, to }) {
+  const i = (from + to) >> 1;
+  const [a, b] = [open.rows[Math.max(i - 1, 0)], open.rows[Math.min(i + 1, open.rows.length - 1)]];
+  return marks.find((m) => m.kind === "speed" && covers(m, [open.rows[i].lat, open.rows[i].lon], heading([a.lat, a.lon], [b.lat, b.lon])));
+}
+
+// Starts a speed with both ends of the road already tapped. Undo takes back the end, to pick an earlier one.
+function roadButton(run, text) {
+  const mark = el("button", { type: "button", className: "small", textContent: text });
+  mark.addEventListener("click", () => {
+    startDraft("speed");
+    draft.taps = [run.from, run.to].map((row) => ({ at: [open.rows[row].lat, open.rows[row].lon], row }));
+    draft.whole = true;
+    updateHint();
+    map.fitBounds(L.latLngBounds(draftPath()), { padding: [40, 40], animate: false });
+  });
+  return mark;
+}
+
+function roadList() {
+  const roads = roadRuns(open.rows).filter((r) => r.meters >= MIN_ROAD_METERS).sort((a, b) => b.meters - a.meters);
+  return roads.map((run) => {
+    const mark = speedOn(run);
+    const limits = open.rows.slice(run.from, run.to + 1).filter((r) => r.map).length / (run.to - run.from + 1);
+    const known = mark ? `marked ${mark.speed_mph} mph${mark.enabled ? "" : " (off)"}`
+      : limits > 0.9 ? "limit known from the map" : limits > 0.1 ? "limit known for part of it" : "no limit known";
+    const go = el("button", { type: "button", className: "row" },
+      el("strong", { textContent: run.road }), el("span", { textContent: `${miles(run.meters)} mi, ${known}` }));
+    go.addEventListener("click", () => map.fitBounds(L.latLngBounds(pathAlong(open.rows, run.from, run.to)), { padding: [30, 30], animate: false }));
+    return el("li", {}, go, mark ? editButton(mark) : roadButton(run, "Mark speed"));
+  });
 }
 
 // The saved mark for a turn that was driven: same corner, same side, arriving the same way.
@@ -204,6 +242,9 @@ function showDriveDetail() {
     el("div", { className: "top" }, el("h2", { textContent: when(drive.start_ms) }), close),
     el("p", { textContent: `${miles(drive.distance_m)} mi in ${minutes(drive.duration_s)}, top speed ${toMph(top)} mph.` }),
     el("p", { textContent: `Speed limit known from the car for ${percent(drive.car_limit_share)} of the drive, and from the map for ${percent(drive.map_limit_share)}.` }),
+    el("h3", { textContent: "Roads" }),
+    el("ul", { className: "list" }, ...roadList()),
+    el("h3", { textContent: "Turns" }),
     el("ul", { className: "list" }, ...turns),
     remove,
   );
@@ -351,7 +392,8 @@ function updateHint() {
     ? [draft.kind === "school" ? "Tap where the school zone starts." : "Tap where this speed starts.",
       draft.kind === "school" ? "Tap where it ends." : "Tap where it ends, in the direction you drive.", "Tap again to follow the road, or press Next."]
     : [draft.kind === "stop" ? "Tap where you stop." : "Tap the intersection.", "Now tap the road you arrive on."];
-  $("hint-text").textContent = steps[Math.min(n, steps.length - 1)];
+  $("hint-text").textContent = draft.whole && n === 2 ? "If this whole stretch has one limit, press Next. If not, press Undo and tap where the first limit ends."
+    : steps[Math.min(n, steps.length - 1)];
   $("hint-undo").hidden = n === 0;
   $("hint-next").hidden = !(alongRoad(draft.kind) && n >= 2);
 
@@ -408,14 +450,14 @@ function openForm(mark) {
   const isStop = mark.kind === "stop";
   const isSchool = mark.kind === "school";
   $("mark-title").textContent = `${mark.id ? "Edit" : "Save"} this ${KIND_NAMES[mark.kind].toLowerCase()}`;
-  $("mark-speed-label").textContent = isTurn ? "Comfortable speed (mph)" : isSchool ? "School speed on the sign (mph)" : "Speed limit (mph)";
+  $("mark-speed-label").textContent = isTurn ? "Comfortable speed (mph)" : isSchool ? "School speed on the sign (mph)" : "Speed limit on the sign (mph)";
   $("mark-name").placeholder = isTurn ? "Turn back towards the house" : isStop ? "Stop sign" : isSchool ? "School name" : "";
   $("mark-name").value = mark.name;
   $("mark-speed").value = mark.speed_mph ?? "";
   $("mark-speed").disabled = isStop; // so the empty box does not stop the form
   $("mark-speed-label").hidden = $("mark-stepper").hidden = isStop;
   $("turn-side").hidden = !isTurn;
-  $("both-ways-row").hidden = mark.kind !== "speed";
+  $("both-ways-row").hidden = $("speed-note").hidden = mark.kind !== "speed";
   $("school-days").hidden = $("school-hours").hidden = !isSchool;
   showDays(mark.days ?? SCHOOL_DAYS);
   $("hour-list").replaceChildren(); // a hidden empty time would stop the other forms
@@ -455,7 +497,7 @@ function openRoadForm() {
   const guess = row && (toMph(row.map) || toMph(row.car));
   endDraft();
   if (kind === "school") return openForm({ kind, name: "", path });
-  openForm({ kind, name: row?.road.slice(0, 80) ?? "", path, speed_mph: guess || 35 });
+  openForm({ kind, name: row?.road.slice(0, 80) ?? "", path, speed_mph: guess || null, both_ways: true });
 }
 
 function showSide() {
@@ -469,8 +511,8 @@ function formError(text) {
 }
 
 function nudge(by) {
-  const now = Number($("mark-speed").value) || 0;
-  $("mark-speed").value = Math.min(85, Math.max(5, now + by));
+  const now = Number($("mark-speed").value);
+  $("mark-speed").value = now ? Math.min(85, Math.max(5, now + by)) : 35;
 }
 
 $("mark-form").addEventListener("submit", async (event) => {
@@ -533,7 +575,7 @@ on("add-speed", () => startDraft("speed"));
 on("add-turn", () => startDraft("turn"));
 on("add-stop", () => startDraft("stop"));
 on("hint-cancel", endDraft);
-on("hint-undo", () => { draft.taps.pop(); updateHint(); });
+on("hint-undo", () => { draft.taps.pop(); draft.whole = false; updateHint(); });
 on("add-school", () => startDraft("school"));
 on("add-hours", () => addHours(["", ""]));
 on("hint-next", openRoadForm);
