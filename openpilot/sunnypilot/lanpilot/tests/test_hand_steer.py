@@ -188,7 +188,7 @@ class TestSteering:
 
 
 class TestSpeedLimit:
-  @pytest.mark.parametrize("step, limit", [(0, 4), (1, 6.5), (2, 9), (3, 11), (4, 4), (-1, 4), (None, 4), (99, 4)])
+  @pytest.mark.parametrize("step, limit", [(0, 4), (1, 6.5), (2, 9), (3, 11), (4, 16), (5, 4), (-1, 4), (None, 4), (99, 4)])
   def test_never_above_the_limit(self, drive, step, limit):
     """Every speed up to 80 mph, with the button held and the stick over. What is not a setting is the slowest."""
     drive.follow = False  # even if nothing turns MADS off
@@ -209,7 +209,7 @@ class TestSpeedLimit:
     assert drive.state == State.ready and drive.torque <= 0  # lane keeping's, to the right
 
   def test_every_setting_ends_below_the_most_there_is(self):
-    assert max(TOP_SPEEDS) == pytest.approx(10 * CV.MPH_TO_MS) and max(END_SPEEDS) < MAX_SPEED == pytest.approx(11 * CV.MPH_TO_MS)
+    assert max(TOP_SPEEDS) == pytest.approx(15 * CV.MPH_TO_MS) and max(END_SPEEDS) < MAX_SPEED == pytest.approx(16 * CV.MPH_TO_MS)
     assert all(top < end for top, end in zip(TOP_SPEEDS, END_SPEEDS, strict=True))
 
   def test_the_setting_is_read_and_off_the_slowest_by_default(self, drive):
@@ -236,11 +236,30 @@ class TestSpeedLimit:
       drive.mph = mph
       for side in (1, -1):
         drive.wheel_angle, drive.stick = side * lock, side
+        drive.step(100)  # it stands still there
         assert drive.step().torque == side * kept, mph
         drive.stick = -side  # back out of it is free
         assert drive.step().torque == -side
     drive.wheel_angle, drive.stick = 90., 1.  # a wide turn at 10 mph
+    drive.step(100)
     assert drive.step().torque == 1
+
+  @pytest.mark.parametrize("step", [3, 4])
+  def test_the_stick_thrown_over_at_speed(self, drive, step):
+    """With a wheel that nothing holds back: 400 degrees/s at full torque, which the car lets in and out at its own pace."""
+    drive.follow = False
+    drive.setting(step)
+    drive.mph = 2.
+    drive.hold(1.)
+    drive.mph = TOP_SPEEDS[step] * CV.MS_TO_MPH
+    torque = rate = most = 0.
+    for _ in range(400):
+      drive.step()
+      torque += min(max(drive.torque * 384 - torque, -7), 3)
+      rate += (400 * torque / 384 - rate) * DT_CTRL / 0.1
+      drive.wheel_angle += rate * DT_CTRL
+      most = max(most, (drive.mph * CV.MPH_TO_MS) ** 2 * abs(drive.controls.curvature))
+    assert 1.5 < most < 3.  # m/s^2, what openpilot itself may ask for at most
 
   def test_a_button_held_from_a_higher_speed_does_not_start_it(self, drive):
     drive.mph = 10
@@ -369,7 +388,7 @@ class TestGasAndBrakes:
     crawl.hand_on_wheel, crawl.plugged_in, crawl.sending, crawl.mads = False, True, True, True
     assert max(crawl.roll(5)) < 0.1
 
-  @pytest.mark.parametrize("step, middle, let_go, down", [(0, 1.5, 1.2, 1.2), (1, 4., 3., 2.5), (2, 7.5, 5.5, 4.5), (3, 11., 7.5, 6.5)])
+  @pytest.mark.parametrize("step, middle, let_go, down", [(0, 1.5, 1.2, 1.2), (1, 4., 3., 2.5), (2, 7.5, 5.5, 4.5), (3, 11., 7.5, 6.5), (4, 19., 13.5, 12.)])
   def test_each_setting_keeps_its_speed_and_stops(self, crawl, step, middle, let_go, down):
     """The ways to a stop in m, which docs/how-to/game-controller.md gives."""
     mph = TOP_SPEEDS[step] * CV.MS_TO_MPH

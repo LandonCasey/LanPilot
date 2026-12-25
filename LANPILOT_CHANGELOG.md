@@ -1,3 +1,7 @@
+LanPilot 2026-12-25
+===================
+* Controller Top Speed: now also 15 mph. Default still 2.5.
+
 LanPilot 2026-12-24
 ===================
 * New, and off until you turn them on
