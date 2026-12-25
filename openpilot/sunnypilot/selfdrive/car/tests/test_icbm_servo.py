@@ -7,6 +7,8 @@ See the LICENSE.md file in the root directory for more details.
 ICBM servo: limiter-scoped deadband, fast decisive down-moves, patient exact restores,
 the fast stream with its tap fallback, and the route 126 restore-responsiveness fixes.
 """
+import pytest
+
 from openpilot.cereal import custom
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
@@ -306,6 +308,37 @@ class TestRestoreResponsiveness:
     assert all(s == SendButtonState.none for s in quiet), "servo restored over the driver's SET-"
     assert any(s in (SendButtonState.increase, INCREASE_HOLD) for s in resumed), \
       "restore never resumed after the grace window"
+
+
+@pytest.mark.parametrize("brand", ["hyundai", "mazda", ""])
+@pytest.mark.parametrize("stop", [{"standstill": True}, {"cruise_standstill": True}, {"standstill": True, "cruise_standstill": True}])
+class TestStopped:
+  """The up button is also resume: on the car's own cruise it is never pressed at a stop."""
+
+  UP = (SendButtonState.increase, INCREASE_HOLD)
+  DOWN = (SendButtonState.decrease, DECREASE_HOLD)
+
+  def test_raise_waits_until_the_car_moves(self, brand, stop):
+    icbm = make_icbm(brand)
+    sends = run_frames(icbm, 40, 30, n=1000, source='cruise', **stop)
+    assert all(s == SendButtonState.none for s in sends)
+    assert any(s in self.UP for s in run_frames(icbm, 40, 30, n=200, source='cruise', v_ego_mph=3.))
+
+  def test_stopping_during_a_raise_ends_it_at_once(self, brand, stop):
+    icbm = make_icbm(brand)
+    assert run_frames(icbm, 40, 30, n=300, source='cruise', v_ego_mph=3.)[-1] in self.UP
+    assert all(s == SendButtonState.none for s in run_frames(icbm, 40, 30, n=300, source='cruise', **stop))
+
+  def test_lowering_is_unchanged(self, brand, stop):
+    moving, stopped = make_icbm(brand), make_icbm(brand)
+    sends = run_frames(stopped, 30, 40, n=300, source='speedLimitAssist', **stop)
+    assert sends == run_frames(moving, 30, 40, n=300, source='speedLimitAssist')
+    assert any(s in self.DOWN for s in sends)
+
+  def test_openpilot_longitudinal_is_unchanged(self, brand, stop):
+    moving, stopped = make_icbm(brand, op_long=True), make_icbm(brand, op_long=True)
+    args = {"n": 300, "source": "speedLimitAssist", "v_cruise_mph": 40}
+    assert run_frames(stopped, 40, 30, **args, **stop) == run_frames(moving, 40, 30, **args)
 
 
 class TestOpenpilotLongitudinal:

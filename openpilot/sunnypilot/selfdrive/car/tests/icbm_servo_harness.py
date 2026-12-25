@@ -33,14 +33,16 @@ def make_icbm(brand="", op_long=False, min_set_speed=0.):
 
 def run_frames(icbm, target_mph, cluster_mph, n=1, source='sccVision', is_metric=False,
                v_ego_mph=None, a_target=0., session_state=SessionState.disabled,
-               v_ahead_min_mph=0., button_events=None, v_cruise_mph=None, mpc_a_target=None):
+               v_ahead_min_mph=0., button_events=None, v_cruise_mph=None, mpc_a_target=None,
+               standstill=False, cruise_standstill=False):
   """Run the servo for n frames against a fixed plan target and dash; returns the sends.
 
   a_target is the active limiter's own request; mpc_a_target, when given, is what the MPC
   puts on LP_SP.aTarget instead (it rails once the target sits a few mph under vEgo)."""
   sends = []
   for i in range(n):
-    CS = car.CarState(cruiseState={"speedCluster": cluster_mph * CV.MPH_TO_MS})
+    CS = car.CarState(standstill=standstill,
+                      cruiseState={"speedCluster": cluster_mph * CV.MPH_TO_MS, "standstill": cruise_standstill})
     if v_ego_mph is not None:
       CS.vEgo = float(v_ego_mph * CV.MPH_TO_MS)
     if v_cruise_mph is not None:

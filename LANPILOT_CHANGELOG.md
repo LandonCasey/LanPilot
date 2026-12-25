@@ -21,4 +21,5 @@ LanPilot 2026-12-24
 * Fixed: map speed limits stayed on after GPS was lost.
 * Fixed: school zones hid limits on nearby streets.
 * Fixed: school hours could start late while stopped in a zone.
+* Fixed: cruise + presses could be sent while stopped.
 * Built on zoompilot v2026.12.20.

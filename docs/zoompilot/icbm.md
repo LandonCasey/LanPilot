@@ -268,6 +268,12 @@ Sized from an 11-route, 57k-frame sweep of the recorded target streams, scoring
 The churn suppression is all bought in the first second: regret 67.7% with no wait,
 27.0% at 1.0 s; 3.0 s only reaches 26.2% while nearly doubling the speed given up.
 
+## Stopped
+
+The up button is also resume. On the car's own cruise the servo sends no up press while the car is stopped
+(LanPilot), whatever the target. A raise that is due waits until the car moves. Down presses are unchanged, and
+resuming from a stop stays controlsd's decision.
+
 ## Interaction with the cruise arbiter
 
 The servo reads the SLA session state one message hop late. A pending confirm prompt
