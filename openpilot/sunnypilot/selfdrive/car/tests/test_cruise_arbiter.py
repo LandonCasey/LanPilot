@@ -582,6 +582,45 @@ class TestCruiseArbiterNonPcm:
     self.read_lower(65, 25)
     assert self.set_mph() == 65
 
+  def test_auto_lower_does_not_count_a_reading_the_resolver_holds(self):
+    """The resolver keeps the car's reading for 2 s after it blanks: longer than a misread has to last."""
+    self.auto(65)
+    self.engage(65, 65)
+    lp = self._lp(25)
+    lp.speedLimit.resolver.source = custom.LongitudinalPlanSP.SpeedLimit.Source.car
+    for i in range(2 * LOWER_READ_FRAMES):
+      self.arb.update_limit(lp, car_limit=25 * self.MPH if i < 5 else 0.)
+      self.v_cruise_kph = self.arb.step(car_struct.CarState(), True, self.v_cruise_kph, 65 * CV.MPH_TO_KPH)
+    assert self.set_mph() == 65
+
+  def test_auto_lower_misread_rise_does_not_slow_the_car(self):
+    """Higher than the limit before it, and still under the speed the driver picked."""
+    self.auto(65)
+    self.engage(65, 25)
+    self.press(ButtonType.accelCruise, 25, 25)
+    self.v_cruise_kph = 65 * CV.MPH_TO_KPH
+    self.settle_dial(65, 25)
+    for _ in range(5):
+      self.frame(65, 50)
+    self.frame(65, 25)
+    assert self.set_mph() == 65
+
+  def test_auto_lower_prompt_follows_the_sign_on_the_screen(self):
+    self.rise(45, 65)
+    self.read_prompt(45, 65)
+    self.frame(45, 50)
+    self.read_prompt(45, 50)
+    self.press(ButtonType.accelCruise, 45, 50)
+    assert self.set_mph() == 50
+
+  def test_auto_lower_up_does_not_accept_a_limit_the_sign_no_longer_shows(self):
+    self.rise(45, 65)
+    self.read_prompt(45, 65)
+    for _ in range(5):
+      self.frame(45, 25)
+    self.press(ButtonType.accelCruise, 45, 25)
+    assert self.set_mph() == 45
+
   def test_auto_lower_engaging_does_not_follow_an_old_limit(self):
     """25 was read somewhere back; on this road nothing is."""
     self.auto(65)

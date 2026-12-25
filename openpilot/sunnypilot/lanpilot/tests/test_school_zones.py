@@ -86,6 +86,18 @@ def test_turning_off_the_zones_road_brings_the_limit_back(clock):
   assert h.filter(MPH_25, (33.002, -87.0 + 60 * M_EAST, 90.0), 10.0) == MPH_25
 
 
+def test_hours_beginning_without_a_position_bring_the_limit_back(clock):
+  """Waiting in line at the school, or out of GPS, when its hours start."""
+  now = [datetime(2027, 1, 13, 7, 14)]
+  h = SchoolHours(clean_zones([MARK]), lambda: now[0])
+  assert h.filter(MPH_25, INSIDE, 15.0) == 0.0
+  clock.t += 1.0
+  assert h.filter(MPH_25, None, 0.0) == 0.0
+  now[0] = datetime(2027, 1, 13, 7, 15)
+  clock.t += 1.0
+  assert h.filter(MPH_25, None, 0.0) == MPH_25
+
+
 def test_dropped_sign_does_not_carry_forever(clock):
   h = hours(NOON)
   h.filter(MPH_25, INSIDE, 20.0)

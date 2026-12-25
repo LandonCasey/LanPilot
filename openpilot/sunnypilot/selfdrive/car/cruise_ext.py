@@ -229,10 +229,11 @@ class VCruiseHelperSP:
       if not self.cruise_arbiter.prompting and dash_kph > 1:
         self._set_setpoint(min(self.v_cruise_kph, dash_kph))
 
-  def update_speed_limit_assist(self, is_metric, LP_SP: custom.LongitudinalPlanSP) -> None:
+  def update_speed_limit_assist(self, is_metric, LP_SP: custom.LongitudinalPlanSP, car_limit: float | None = None) -> None:
     self.cruise_arbiter.is_metric = is_metric
+    # car_limit: what the car reads this frame, before the resolver holds it through a blank
     # a plain copy of the resolver fields, so repeating it on an unchanged plan is a no-op
-    self.cruise_arbiter.update_limit(LP_SP)
+    self.cruise_arbiter.update_limit(LP_SP, car_limit)
 
   def update_plan_regime(self, LP_SP: custom.LongitudinalPlanSP, CC_SP: custom.CarControlSP) -> None:
     # the plan/actuation regime the reconciler gates on; card feeds it right before the

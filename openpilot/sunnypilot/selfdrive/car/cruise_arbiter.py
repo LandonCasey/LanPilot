@@ -25,6 +25,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import comp
 ButtonType = car.CarState.ButtonEvent.Type
 SessionState = custom.LongitudinalPlanSP.SpeedLimit.AssistState
 CruiseIntent = custom.CarStateZP.CruiseSession.CruiseIntent
+LimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
 
 # Timers use 100 Hz control frames.
 DISABLED_GUARD_PERIOD = 0.5   # s after engagement before the session may form
@@ -88,6 +89,7 @@ class CruiseArbiter:
     self._has_limit = False
     self._read_limit = (0., 0., False)  # the plan's latest speedLimit, speedLimitFinalLast and whether either is valid
     self._read_now = False  # a source shows a limit now, not only earlier in the drive
+    self._held_reading = False  # the plan's limit is the car's, but the car doesn't read it right now (CarLimitHold, or an old plan)
     self._lower_conv = 0  # a lower limit that has not been read long enough yet
     self._lower_frames = 0
     self._await_read = False  # engaged with only an old limit: it counts once it is read again
@@ -127,29 +129,36 @@ class CruiseArbiter:
     self.is_metric = params.get_bool("IsMetric")
     self.auto_lower = params.get_bool("SpeedLimitAutoLower")
 
-  def update_limit(self, LP_SP):
+  def update_limit(self, LP_SP, car_limit: float | None = None):
     if not self.applicable:
       return
     resolver = LP_SP.speedLimit.resolver
     self._read_limit = (float(resolver.speedLimit), float(resolver.speedLimitFinalLast),
                         bool(resolver.speedLimitValid or resolver.speedLimitLastValid))
     self._read_now = bool(resolver.speedLimitValid)
+    self._held_reading = car_limit is not None and resolver.source == LimitSource.car and abs(car_limit - resolver.speedLimit) > 0.1
     if not self.auto_lower:
       self._take_limit()
 
   def _take_limit(self) -> None:
-    """The limit this frame works with. With auto_lower a lower one, or the first of the drive, has to
-    be read for a while; until then the one before it stands."""
+    """The limit this frame works with. With auto_lower one that would pull the set speed down has to be
+    read for a while; until then the one before it stands. Any other only leads to a question."""
     speed_limit, slf, has_limit = self._read_limit
     conv = round(slf * self._conv)
-    if self.auto_lower and has_limit and (not self._has_limit or conv < self._target_conv()):
+    new = not self._has_limit or conv != self._target_conv()
+    if self.auto_lower and has_limit and new and conv <= self._set_conv:
       if conv != self._lower_conv or not self._read_now:
         self._lower_conv, self._lower_frames = conv, 0
-      self._lower_frames += 1
+      if not self._held_reading:
+        self._lower_frames += 1
       if self._lower_frames <= LOWER_READ_FRAMES:
         return
     self._lower_conv = self._lower_frames = 0
     self._speed_limit, self._slf, self._has_limit = speed_limit, slf, has_limit
+
+  @property
+  def _set_conv(self) -> int:
+    return round(self._v_cruise_kph * CV.KPH_TO_MS * self._conv)
 
   @property
   def _limit_is_read(self) -> bool:
@@ -202,7 +211,7 @@ class CruiseArbiter:
       return False
     if self._v_cruise_kph in (V_CRUISE_UNSET, -1):
       return False
-    return self._target_conv() <= round(self._v_cruise_kph * CV.KPH_TO_MS * self._conv)
+    return self._target_conv() <= self._set_conv
 
   def _follow_down(self, v_cruise_kph: float) -> float:
     """The set speed goes down with an active limit. No faster speed is then left behind it for
@@ -318,6 +327,12 @@ class CruiseArbiter:
 
     req_plus, req_minus = compare_cluster_target(self._cluster_conv / self._conv, self._slf, self.is_metric)
     is_plus = button in PLUS_BUTTONS
+
+    if self.auto_lower and is_plus and round(self._read_limit[1] * self._conv) != self._target_conv():
+      # the screen already names another limit than the one asked about: this accepts neither
+      press.resolved = True
+      self.adopted_this_frame = True
+      return v_cruise_kph
 
     if (req_plus and is_plus) or (req_minus and not is_plus):
       # An upward confirmation may raise the baseline; the active cap handles lower limits.

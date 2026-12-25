@@ -11,7 +11,7 @@ import time
 from enum import Enum
 
 from openpilot.cereal import log
-from openpilot.common.params import Params
+from openpilot.common.params import Params, UnknownKeyName
 from openpilot.common.swaglog import cloudlog
 
 KEY = "FamilyMode"
@@ -49,11 +49,19 @@ def to_hold(params: Params) -> tuple[str, ...]:
   return (*HELD_OFF, NEEDS_OWN_GPS) if params.get_bool("UsbGps") else HELD_OFF
 
 
+def _known(params: Params, key: str) -> bool:
+  try:
+    return params.check_key(key) is not None
+  except UnknownKeyName:
+    return False
+
+
 def hold_settings(params: Params) -> None:
   """Bring the settings in line with the switch. Safe to repeat, and to be cut off anywhere: the old values are on
   file before the first one changes, and stay there until the last one is back."""
   global _held
-  saved = params.get(SAVED_KEY) or {}
+  # going back to an older version, this may name a setting that version doesn't have
+  saved = {key: value for key, value in (params.get(SAVED_KEY) or {}).items() if _known(params, key)}
   held = to_hold(params)
   # what is no longer held goes back: all of it with family mode off
   back = {key: value for key, value in saved.items() if key not in held}
