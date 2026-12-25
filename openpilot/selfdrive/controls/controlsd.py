@@ -23,6 +23,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
+from openpilot.sunnypilot.lanpilot.hand_steer import State as HandSteerState
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
 from openpilot.sunnypilot.selfdrive.controls.lib.maneuver_plan import maneuver_plan_live
 
@@ -119,6 +120,10 @@ class Controls(ControlsExt):
 
     CC.latActive = _lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
+    # with a game controller in charge of the steering, lane keeping is off (lanpilot/hand_steer.py)
+    self.hand_steer.update(self.sm, CC.latActive)
+    if self.hand_steer.owns_steering:
+      CC.latActive = False
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and \
                     (self.CP.openpilotLongitudinalControl or not self.pcm_cruise_speed)
 
@@ -159,6 +164,9 @@ class Controls(ControlsExt):
         self.CP.steerControlType == car.CarParams.SteerControlType.torque):
       # steering excitation mode: an open-loop torque in place of the controller's (tools/lateral_excitation)
       actuators.torque = float(min(max(self.sm['lateralManeuverPlan'].torque, -1.), 1.))
+    if self.hand_steer.state == HandSteerState.steering:
+      CC.latActive = True
+      actuators.torque = self.hand_steer.torque
     if self.CP.steerControlType == car.CarParams.SteerControlType.curvature:
       actuators.curvature = float(lateral_output)
     else:

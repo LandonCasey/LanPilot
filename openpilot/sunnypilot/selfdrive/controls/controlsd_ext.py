@@ -13,6 +13,7 @@ from opendbc.car import structs
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
+from openpilot.sunnypilot.lanpilot import hand_steer
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.icbm_latch import icbm_active
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
@@ -29,14 +30,15 @@ class ControlsExt(ModelStateBase, ControlsLateralZP):
     self._param_update_time: float = 0.0
     self.blinker_pause_lateral = BlinkerPauseLateral()
     self.lat_active = False
+    self.hand_steer = hand_steer.HandSteer(CP)
     ControlsLateralZP.__init__(self, CP)
 
     cloudlog.info("controlsd_ext is waiting for CarParamsSP")
     self.CP_SP = messaging.log_from_bytes(params.get("CarParamsSP", block=True), custom.CarParamsSP)
     cloudlog.info("controlsd_ext got CarParamsSP")
 
-    self.sm_services_ext = ['radarState', 'selfdriveStateSP', 'carStateSP', LIVE_TORQUE_PARAMETERS_SP_SERVICE]
-    self.pm_services_ext = ['carControlSP']
+    self.sm_services_ext = ['radarState', 'selfdriveStateSP', 'carStateSP', LIVE_TORQUE_PARAMETERS_SP_SERVICE, hand_steer.PAD_SERVICE]
+    self.pm_services_ext = ['carControlSP', hand_steer.STATE_SERVICE]
 
   @property
   def pcm_cruise_speed(self) -> bool:
@@ -47,6 +49,7 @@ class ControlsExt(ModelStateBase, ControlsLateralZP):
     if time.monotonic() - self._param_update_time > PARAMS_UPDATE_PERIOD:
       self.blinker_pause_lateral.get_params()
       self.lane_change_smoothing.get_params()
+      self.hand_steer.allowed = self.params.get_bool("GameController")
 
       if self.CP.lateralTuning.which() == 'torque':
         self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)
@@ -125,4 +128,5 @@ class ControlsExt(ModelStateBase, ControlsLateralZP):
   def run_ext(self, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
     CC_SP = self.state_control_ext(sm)
     self.publish_ext(CC_SP, sm, pm)
+    self.hand_steer.publish(pm)
     self.run_lateral_zp(sm)

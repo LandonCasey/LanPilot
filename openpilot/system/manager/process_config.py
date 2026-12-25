@@ -82,6 +82,9 @@ def usb_gps(started: bool, params: Params, CP: car.CarParams) -> bool:
 def parking_guide(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("ParkingGuide")
 
+def game_controller(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return not_joystick(started, params, CP) and params.get_bool("GameController")
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -211,6 +214,7 @@ procs += [
   PythonProcess("route_recorder", "openpilot.sunnypilot.lanpilot.route_recorder", route_recorder),
   PythonProcess("route_live", "openpilot.sunnypilot.lanpilot.route_live", route_live),
   PythonProcess("route_sync", "openpilot.sunnypilot.lanpilot.route_sync", only_offroad),
+  PythonProcess("gamepad", "openpilot.sunnypilot.lanpilot.gamepad", and_(game_controller, iscar)),
   PythonProcess("parkingd", "openpilot.sunnypilot.lanpilot.parking.parkingd", parking_guide),
 ]
 procs = extend_procs(procs)

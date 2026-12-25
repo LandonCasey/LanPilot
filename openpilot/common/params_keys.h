@@ -292,6 +292,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmStateName", {PERSISTENT, STRING, "All"}},
     {"OsmStateTitle", {PERSISTENT, STRING}},
     {"OsmWayTest", {PERSISTENT, STRING}},
+    {"GameController", {PERSISTENT, BOOL, "0"}},  // not backed up: restoring a backup must not switch it on
     {"ParkingBigMarkers", {PERSISTENT, BOOL, "0"}},
     {"ParkingGapFront", {PERSISTENT, INT, "0"}},  // inches, 0 for no wall; not backed up, like the spot itself
     {"ParkingGapLeft", {PERSISTENT, INT, "0"}},

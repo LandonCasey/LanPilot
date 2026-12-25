@@ -8,7 +8,9 @@ Shared builders for the fork's MADS tests: a real ModularAssistiveDrivingSystem 
 selfdrived, and the CarState it reads.
 """
 from opendbc.car import structs
+from openpilot.cereal import custom
 from openpilot.selfdrive.selfdrived.events import Events
+from openpilot.sunnypilot.lanpilot import hand_steer
 from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
@@ -49,7 +51,7 @@ def make_mads(mocker, brand, prev_available, flags=0, sp_flags=0):
   ps = mocker.MagicMock()
   ps.controlsAllowedLateral = True
   ps.safetyModel = SafetyModel.mazda
-  sd.sm = {'pandaStates': [ps]}
+  sd.sm = {'pandaStates': [ps], hand_steer.STATE_SERVICE: custom.CustomReserved18.new_message()}
   sd.state_machine = mocker.MagicMock()
 
   mads = ModularAssistiveDrivingSystem(sd)

@@ -523,7 +523,19 @@ struct CustomReserved16 @0xfc6241ed8877b611 {
 struct CustomReserved17 @0xa30662f84033036c {
 }
 
+# LanPilot: steering with a game controller (sunnypilot/lanpilot/hand_steer.py), sent by controlsd while its setting is
+# on. The service is customReserved18.
 struct CustomReserved18 @0xc86a3d38d13eb3ef {
+  state @0 :State;
+  torque @1 :Float32;  # what the stick asks for, 1 is full left
+
+  enum State {
+    off @0;
+    ready @1;     # a controller is plugged in, lane keeping is as usual
+    waiting @2;   # the controller has the steering, and nobody holds its button
+    steering @3;
+    ended @4;     # too fast, unplugged or cruise on: no steering at all until it is turned on again
+  }
 }
 
 # zoompilot: the liveTorqueParametersSP message (torqued_ext), on the last of sunnypilot's

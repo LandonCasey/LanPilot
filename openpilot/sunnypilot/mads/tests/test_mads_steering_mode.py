@@ -11,6 +11,7 @@ from openpilot.cereal import log, custom
 from opendbc.car import structs
 from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
+from openpilot.sunnypilot.lanpilot import hand_steer
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param
 from openpilot.sunnypilot.mads.mads import (LATERAL_MISMATCH_DISABLE_FRAMES, LATERAL_MISMATCH_WARN_FRAMES,
                                             ModularAssistiveDrivingSystem)
@@ -64,7 +65,7 @@ def make_mads(mocker, steering_mode):
   sd.enabled_prev = False
   sd.initialized = True
   sd.CS_prev = make_car_state()
-  sd.sm = {'pandaStates': [make_panda_state(mocker)]}
+  sd.sm = {'pandaStates': [make_panda_state(mocker)], hand_steer.STATE_SERVICE: custom.CustomReserved18.new_message()}
   sd.state_machine = mocker.MagicMock()
 
   mads = ModularAssistiveDrivingSystem(sd)

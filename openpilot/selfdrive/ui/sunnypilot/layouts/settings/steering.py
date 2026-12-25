@@ -70,6 +70,14 @@ class SteeringLayout(Widget):
       button_width=850,
       callback=lambda: self._set_current_panel(PanelType.PARKING)
     )
+    self._game_controller = toggle_item_sp(
+      param="GameController",
+      title=lambda: tr("Game Controller Steering (Experimental)"),
+      description=lambda: tr("Steer with a controller plugged into the comma, from the driver's seat, below 4 mph. You work the pedals. " +
+                             "Hold L1 or LB (L2 on some PlayStation controllers) and use the left stick. It ends at 3.7 mph and " +
+                             "leaves all steering to you. Needs Steer Without Cruise on, cruise off, and Jetlink off, as the " +
+                             "Jetson uses the same port."),
+    )
     # zoompilot: BlinkerPauseLateralControl is the step below the slowest speed
     self._blinker_control_options = option_item_sp(
       param="BlinkerMinLateralControlSpeed",
@@ -131,6 +139,7 @@ class SteeringLayout(Widget):
       self._angle_mode_toggle,
       LineSeparatorSP(40),
       self._parking_button,
+      self._game_controller,
     ]
     return items
 
