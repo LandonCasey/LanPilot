@@ -9,7 +9,7 @@ software fails, only your foot can brake.
 
 1. Turn Jetlink off in **Settings > Models** and unplug the Jetson. The controller needs the comma's USB-C port.
 2. Plug the controller in **with a cable**. With a wireless one, a lost connection can look like a stick held still.
-3. With the car off, see over SSH whether the comma reads it. Pull each trigger and move the stick; nothing reaches the car:
+3. With the car off, see over SSH whether the comma reads it. Pull the left trigger and move the stick; nothing reaches the car:
    `cd /data/openpilot && python -m openpilot.sunnypilot.lanpilot.gamepad check`
 4. Turn on **Settings > Steering > Game Controller Steering**. **Steer Without Cruise** must be on too, with
    **When to Steer > Steering on Brake** at Remain, or the steering stops whenever you brake.
@@ -17,28 +17,29 @@ software fails, only your foot can brake.
 ## Use it
 
 1. With cruise off and the car in Drive, turn on steering with the lane keeping button.
-2. Below 3 mph, pull **both triggers**, keep them pulled, and steer with the left stick.
-3. Keep your foot over the brake. Let go of either trigger, or turn the wheel by hand, and it stops steering.
-   After a hand on the wheel, let go and pull both again.
+2. Below 3 mph, pull the **left trigger**, keep it pulled, and steer with the left stick.
+3. Keep your foot over the brake. Let go of the trigger, or turn the wheel by hand, and it stops steering.
+   After a hand on the wheel, let go and pull it again.
 
 From the first pull, lane keeping no longer steers. To get it back, turn steering off and on again.
 
 It ends a little above the top speed you set (3.7 mph by default), when the controller is unplugged, and when the car's own cruise comes on. Then all steering is off, with a
-chime, until you turn it on again. It can't start again until the car is below 3 mph and you pull both triggers anew.
+chime, until you turn it on again. It can't start again until the car is below 3 mph and you pull the trigger anew.
 
 ## Gas and brakes
 
 Only with alpha longitudinal, so **the factory collision warning and braking are off**, and not in family mode. It does
 not brake for people, cars, walls or anything else. Keep your foot over the brake the whole time.
 
-1. Stop with your foot on the brake, cruise main on. Turn on steering and pull both triggers.
-2. Press **SET**, with the triggers still pulled and the right stick in the middle. In this order: with a controller plugged
-   in, SET does nothing below 3 mph until the triggers have been pulled.
-3. Let go of the brake. The car should hold still.
+1. Stop with your foot on the brake, cruise main on. Turn on steering and pull the left trigger once.
+2. Press **SET**, with the right stick in the middle. You can let go of the trigger for it. In this order: with a controller plugged
+   in, SET does nothing below 3 mph until the trigger has been pulled.
+   One press is enough until you press the brake or it ends: letting go of the trigger doesn't cancel it.
+3. Let go of the brake. The car should hold still. Pull the trigger again if you let go of it.
 4. Right stick **up** to go. How far you push is how fast, and all the way is the top speed you set. In the **middle** the car stops and holds.
    **Down** stops it harder.
 
-Let go of either trigger, turn the wheel by hand, or unplug the controller, and the car brakes to a stop and holds.
+Let go of the trigger, turn the wheel by hand, or unplug the controller, and the car brakes to a stop and holds.
 
 **To take over, press the brake pedal.** That turns cruise off, and from then on nothing holds the car: it creeps when
 you let go. Steering by controller goes on until you turn it off. Put the car in Park before you get out.
@@ -55,7 +56,7 @@ show it. While a controller is plugged in and has not taken over, **SET** does n
 flat, dry road, from the moment the comma sees the change. **Nobody has measured them in the car.** Your own reaction
 comes on top: at 10 mph the car covers 15 feet every second, at 15 mph 22 feet.
 
-| Top speed | Ends at | Triggers let go | Stick to the middle | Stick all the way down |
+| Top speed | Ends at | Trigger let go | Stick to the middle | Stick all the way down |
 |---|---|---|---|---|
 | 2.5 mph (default) | 3.7 mph | 3 ft | 4 ft | 3 ft |
 | 5 mph | 6.2 mph | 8 ft | 11 ft | 7 ft |
@@ -65,7 +66,7 @@ comes on top: at 10 mph the car covers 15 feet every second, at 15 mph 22 feet.
 
 - These distances are only for the controller on gas and brakes. If you work the pedals, letting go does not brake.
 - Try each step in an empty, flat place, and measure how far it takes to stop, before you go up one.
-- From about 4 mph it brakes harder the faster you go, up to 3 m/s² for released triggers. That is a firm stop: anyone
+- From about 4 mph it brakes harder the faster you go, up to 3 m/s² for a released trigger. That is a firm stop: anyone
   behind you gets little warning. Downhill it takes longer, and if a stop drags on, it brakes harder still.
 - With the wheel far over it slows to about 7 mph. In a turn that pulls hard sideways the stick can't tighten it
   further, only open it up. The faster you go, the

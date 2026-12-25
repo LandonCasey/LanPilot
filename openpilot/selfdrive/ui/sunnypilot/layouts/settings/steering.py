@@ -82,7 +82,7 @@ class SteeringLayout(Widget):
       title=lambda: tr("Game Controller Steering (Experimental)"),
       description=lambda: tr("Steer with a controller plugged into the comma, from the driver's seat, at low speed. " +
                              "You work the pedals, or with alpha longitudinal the right stick goes and stops. " +
-                             "Keep both triggers pulled and use the left stick. Above the speed set below it ends and " +
+                             "Keep the left trigger pulled and use the left stick. Above the speed set below it ends and " +
                              "leaves all steering to you. Needs Steer Without Cruise on and Jetlink off, as the " +
                              "Jetson uses the same port."),
     )

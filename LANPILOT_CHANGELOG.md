@@ -1,6 +1,7 @@
 LanPilot 2026-12-25
 ===================
 * Controller Top Speed: now also 15 mph. Default still 2.5.
+* Controller: only the left trigger has to be pulled now.
 
 LanPilot 2026-12-24
 ===================

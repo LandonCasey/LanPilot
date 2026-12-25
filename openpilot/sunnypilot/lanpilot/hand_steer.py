@@ -3,7 +3,7 @@ Driving with a game controller, from the driver's seat, at low speed: the left s
 cruise on, the right stick works gas and brakes. Otherwise the driver works the pedals. How fast is a setting, from a
 crawl to 15 mph. No setting allows it above MAX_SPEED.
 
-It takes the steering over from lane keeping when the driver first pulls both of the controller's triggers, and gives it back
+It takes the steering over from lane keeping when the driver first pulls the controller's left trigger, and gives it back
 only through a full disengage. So nothing steers by itself after it ends: not at the speed limit, not when the
 controller is unplugged.
 
@@ -11,7 +11,7 @@ controlsd decides (HandSteer). card, which sends the commands to the car, checks
 speeds it has just read (guard). The panda can't tell these commands from openpilot's own, so it does not know the limit.
 
 Gas and brakes need alpha longitudinal, and cruise turned on after the controller has taken the steering. The right
-stick is the speed: up goes, the middle is a stop, down stops harder. Without both triggers, or the controller,
+stick is the speed: up goes, the middle is a stop, down stops harder. Without the trigger, or the controller,
 the car is stopped and held until the driver brakes, which turns cruise off as always. openpilot's own planner, and its set
 speed with it, never gets gas and brakes back from it: only cruise turned off ends it.
 """
@@ -44,7 +44,7 @@ GAS = (0.5, 0.8, 0.8, 0.8, 1.0)  # m/s^2 at most, by setting
 BRAKE_SPEEDS = (END_SPEEDS[0], TOP_SPEEDS[3], TOP_SPEEDS[4])
 BRAKE = (1.0, 1.5, 2.0)  # stick in the middle
 FULL_BRAKE = (2.0, 3.0, 3.5)  # stick all the way down
-LET_GO_BRAKE = (1.5, 2.5, 3.0)  # triggers released, or the controller lost
+LET_GO_BRAKE = (1.5, 2.5, 3.0)  # trigger released, or the controller lost
 # a stop that takes longer than these is on a steep hill, and brakes harder and harder
 SLOW_STOP, SLOW_LET_GO_STOP = 6.0, 3.0  # s
 HARDER = 0.5  # m/s^2 per s
@@ -95,7 +95,7 @@ class HandSteer:
     self._curvature_rate = 0.
     self._stop_time = 0.  # s that it has been braking to a stop
     self._sent = State.off
-    self._held = True  # triggers already pulled when the controller shows up doesn't count
+    self._held = True  # a trigger already pulled when the controller shows up doesn't count
     self._armed = False  # pulled anew, and not interrupted since
 
   @property
@@ -230,7 +230,7 @@ def cruise_events(events, CP, CS, sm) -> None:
     return
   state = sm[STATE_SERVICE].state
   if state == State.ready and car_speed(CS) < sm[STATE_SERVICE].endSpeed:
-    # cruise before the triggers would have openpilot drive off to its set speed, 25 mph, instead of the controller
+    # cruise before the trigger would have openpilot drive off to its set speed, 25 mph, instead of the controller
     events.remove(EventName.buttonEnable)
   elif state == State.stopping and CS.gasPressed:
     events.add(EventName.buttonCancel)  # the driver takes over
