@@ -95,6 +95,7 @@ class IntelligentCruiseButtonManagement:
 
     self.is_ready = False
     self.is_ready_prev = False
+    self.up_blocked_stopped = False
     self.is_metric = False
     # A pending SLA confirmation: card vetoes up moves while it is open (cruise_arbiter), so a
     # dash that does not move then is not a stalled stream.
@@ -236,7 +237,7 @@ class IntelligentCruiseButtonManagement:
           up_allowed = ((self.overshoot_mph > 0 and self.limiter_active)
                         or not self.profile.decel_needs_stable_setpoint
                         or self.restore_quiet_timer >= RESTORE_QUIET_FRAMES)
-        up_allowed = up_allowed and self.up_grace_timer <= 0
+        up_allowed = up_allowed and self.up_grace_timer <= 0 and not self.up_blocked_stopped
 
         # Live limiters may decrease immediately. Residual overshoot after returning to cruise
         # may only release, while ordinary setpoint corrections remain unconditional.
@@ -263,7 +264,8 @@ class IntelligentCruiseButtonManagement:
 
         elif self.state == State.increasing:
           # Abort restoration when a lower target enters the lookahead.
-          if self.v_target <= self.v_cruise_cluster or self.dip_ahead:
+          # Stop pressing as soon as the car stops.
+          if self.v_target <= self.v_cruise_cluster or self.dip_ahead or self.up_blocked_stopped:
             self.state = State.holding
 
         elif self.state == State.decreasing:
@@ -309,6 +311,10 @@ class IntelligentCruiseButtonManagement:
       self.up_grace_timer = max(0, self.up_grace_timer - 1)
 
     self.is_ready = ready and not button_pressed
+
+    # LanPilot: the up button is also resume, so on the car's own cruise a press at a stop could ask it to
+    # drive off. The raise waits until the car moves; resuming stays controlsd's decision.
+    self.up_blocked_stopped = not self.CP.openpilotLongitudinalControl and (CS.standstill or CS.cruiseState.standstill)
 
   def update_activation(self, CS_SP: custom.CarStateSP) -> None:
     active = icbm_active(CS_SP, self.CP_SP)
