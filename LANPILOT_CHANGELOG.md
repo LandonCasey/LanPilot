@@ -16,6 +16,7 @@ LanPilot 2026-12-24
 * New chime for on-screen messages: two soft bamboo taps.
 * The chime can be turned off for single turns in the map app.
 * Speeds marked in the map app now count as speed limits.
+* The map app can split a road where the speed limit changes.
 * School zone speeds can be ignored outside school hours.
 * Speed assist keeps an accepted limit if the sign blanks.
 * Satellite count while driving, and a notice if a drive had no GPS.
