@@ -6,6 +6,7 @@ import time
 
 import raylib_nb as rl
 
+from opendbc.sunnypilot.car.interfaces import has_bsm
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.onroad.hud_renderer import COLORS
@@ -60,7 +61,7 @@ class PassPrompt(Widget):
     now = time.monotonic()
     if now >= self._read_at:
       self._read_at = now + READ_PARAM
-      self._enabled = ui_state.params.get_bool("PassPrompt") and ui_state.CP is not None and ui_state.CP.enableBsm
+      self._enabled = ui_state.params.get_bool("PassPrompt") and ui_state.CP is not None and has_bsm(ui_state.CP, ui_state.CP_SP)
     if not self._enabled:
       self.showing = False
       return

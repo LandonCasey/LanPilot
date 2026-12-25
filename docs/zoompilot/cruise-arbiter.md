@@ -52,6 +52,10 @@ same frame as the button events and the setpoint writer. It reuses the upstream
   - A lower limit activates from any state and is written into `v_cruise` (`_follow_down`), so
     no faster speed is left behind it: a prompt that is declined or times out, or a dismiss,
     leaves the car at the speed it was held at. 45 -> 55 prompts even if the driver set 70 first.
+  - A lower limit, or the first of the drive, counts once a source has read it for
+    `LOWER_READ_PERIOD` (1 s) without a break, so a sign misread for a moment changes nothing.
+  - The resolver keeps the last limit for the rest of the drive. Engaging with only that old limit,
+    and no source reading it now, neither slows nor prompts; it counts once it is read again.
   - In a prompt `+` accepts and a tap of `-` only declines, without a step; on ICBM cars the
     servo takes back the ECU's own step. Holding `-` declines and lowers the set speed.
   - A limit change during a prompt starts a new one, and a press already under way does not
@@ -62,7 +66,11 @@ same frame as the button events and the setpoint writer. It reuses the upstream
     (`_settle_lowering`).
 - School zones: `lanpilot/school_zones.py` drops a saved zone's school speed from the car and map
   sources outside its posted hours, in the resolver, before a source is picked. It only removes a
-  limit; without a fix, a valid clock or a saved zone the limit applies as read.
+  limit; without a fix, a valid clock or a saved zone the limit applies as read. The car has to be on
+  the zone's road, or straight before it, and heading along it: a street beside or across the zone
+  keeps its own limit, also after turning off the zone's road.
+- Map limits need a fix from the comma's own GPS in the last `LIMIT_MAX_MAP_DATA_AGE` (10 s); without
+  one the map can't know which road this is.
 
 The published surface is `carStateSP.zoompilot.cruiseSession`: `state`, `vCap`, `lastIntent`,
 `announceCounter`. `vCap` is the plan cap in m/s: the session target while active, the

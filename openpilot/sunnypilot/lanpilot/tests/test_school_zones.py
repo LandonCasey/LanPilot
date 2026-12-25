@@ -16,8 +16,9 @@ Source = custom.LongitudinalPlanSP.SpeedLimit.Source
 SOUTH, NORTH = (33.0, -87.0), (33.0045, -87.0)
 MARK = {"kind": "school", "name": "School", "enabled": True, "speed_mph": 25, "path": [SOUTH, NORTH],
         "hours": [["07:15", "08:15"], ["14:45", "15:45"]], "days": [1, 2, 3, 4, 5]}
-INSIDE = (33.002, -87.0)
-FAR = (33.05, -87.0)
+INSIDE = (33.002, -87.0, 0.0)  # driving north, along it
+FAR = (33.05, -87.0, 0.0)
+M_NORTH, M_EAST = 1 / 111195, 1 / 93255  # degrees per meter there
 
 SCHOOL_RUN = datetime(2027, 1, 13, 7, 30)  # a Wednesday
 NOON = datetime(2027, 1, 13, 12, 0)
@@ -52,7 +53,7 @@ def test_only_the_school_limit_out_of_hours_is_dropped(clock, now, position, lim
 
 
 def test_limit_ahead_on_the_map(clock):
-  before = (32.997, -87.0)  # 330 m south of the zone
+  before = (32.997, -87.0, 0.0)  # 330 m south of the zone
   assert hours(NOON).filter(MPH_25, before, 15.0, ahead=340.0) == 0.0
   assert hours(NOON).filter(MPH_25, before, 15.0) == MPH_25
 
@@ -64,6 +65,25 @@ def test_dropped_sign_stays_dropped_past_the_zone_until_it_changes(clock):
   assert h.filter(MPH_25, FAR, 15.0) == 0.0
   assert h.filter(MPH_35, FAR, 15.0) == MPH_35
   assert h.filter(MPH_25, FAR, 15.0) == MPH_25
+
+
+@pytest.mark.parametrize("position, kept", [
+  ((33.002, -87.0, 180.0), False),  # the other way
+  ((33.0 - 140 * M_NORTH, -87.0, 0.0), False),  # its sign is already in view
+  ((33.0 - 200 * M_NORTH, -87.0, 0.0), True),
+  ((33.002, -87.0 + 20 * M_EAST, 10.0), False),  # GPS a little off
+  ((33.002, -87.0 + 80 * M_EAST, 0.0), True),  # the next street over
+  ((33.002, -87.0, 90.0), True),  # a street that crosses it
+])
+def test_another_road_near_the_zone_keeps_its_own_limit(clock, position, kept):
+  assert hours(NOON).filter(MPH_25, position, 15.0) == (MPH_25 if kept else 0.0)
+
+
+def test_turning_off_the_zones_road_brings_the_limit_back(clock):
+  h = hours(NOON)
+  assert h.filter(MPH_25, INSIDE, 10.0) == 0.0
+  clock.t += 1.0
+  assert h.filter(MPH_25, (33.002, -87.0 + 60 * M_EAST, 90.0), 10.0) == MPH_25
 
 
 def test_dropped_sign_does_not_carry_forever(clock):
@@ -109,7 +129,8 @@ def test_resolver_uses_the_other_source_out_of_hours(monkeypatch, now, expected)
   sm = SM({
     "carStateSP": SimpleNamespace(speedLimit=MPH_25),
     "liveMapDataSP": SimpleNamespace(speedLimit=MPH_35, speedLimitValid=True, speedLimitAhead=0.0, speedLimitAheadValid=False, speedLimitAheadDistance=0.0),
-    service: SimpleNamespace(unixTimestampMillis=school_zones.time.monotonic() * 1e3, latitude=INSIDE[0], longitude=INSIDE[1], hasFix=True),
+    service: SimpleNamespace(unixTimestampMillis=school_zones.time.monotonic() * 1e3, latitude=INSIDE[0], longitude=INSIDE[1],
+                             bearingDeg=INSIDE[2], hasFix=True),
   })
   resolver.update(15.0, sm)
   assert (resolver.speed_limit, resolver.source) == pytest.approx(expected)

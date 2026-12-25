@@ -18,7 +18,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import pcm_machine_owns_sla
 from openpilot.sunnypilot.selfdrive.car.cruise_arbiter import CONFIRM_REACTION_FRAMES, DRIVER_DIAL_FRAMES, CruiseArbiter, \
-  PRE_ACTIVE_GUARD_PERIOD as ARBITER_PROMPT_PERIOD, DISABLED_GUARD_PERIOD as ARBITER_GUARD_PERIOD
+  LOWER_READ_FRAMES, PRE_ACTIVE_GUARD_PERIOD as ARBITER_PROMPT_PERIOD, DISABLED_GUARD_PERIOD as ARBITER_GUARD_PERIOD
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
 
 SpeedLimitAssistState = custom.LongitudinalPlanSP.SpeedLimit.AssistState
@@ -58,6 +58,7 @@ class TestCruiseArbiterNonPcm:
     lp = custom.LongitudinalPlanSP()
     lp.speedLimit.resolver.speedLimit = limit_mph * self.MPH
     lp.speedLimit.resolver.speedLimitFinalLast = limit_mph * self.MPH
+    lp.speedLimit.resolver.speedLimitValid = has_limit
     lp.speedLimit.resolver.speedLimitLastValid = has_limit
     return lp
 
@@ -431,6 +432,19 @@ class TestCruiseArbiterNonPcm:
   def engage(self, cluster_mph, limit_mph):
     for _ in range(int(ARBITER_GUARD_PERIOD / DT_CTRL) + 2):
       self.frame(cluster_mph, limit_mph)
+    if self.arb.auto_lower:
+      self.read_lower(cluster_mph, limit_mph)
+
+  def read_lower(self, cluster_mph, limit_mph):
+    for _ in range(LOWER_READ_FRAMES + 1):
+      self.frame(cluster_mph, limit_mph)
+
+  def stop_reading(self, last_mph):
+    """No source shows a limit any more; the resolver keeps the last one."""
+    lp = self._lp(last_mph)
+    lp.speedLimit.resolver.speedLimit = 0.
+    lp.speedLimit.resolver.speedLimitValid = False
+    self._lp = lambda limit_mph, has_limit=True: lp
 
   def cap_mph(self):
     return round(self.arb.v_cap / self.MPH)
@@ -494,7 +508,7 @@ class TestCruiseArbiterNonPcm:
 
   def test_auto_lower_limit_falls_back_during_the_prompt(self):
     self.rise(45, 55)
-    self.frame(45, 45)
+    self.read_lower(45, 45)
     assert self.arb.state == SpeedLimitAssistState.active
     assert self.set_mph() == 45
 
@@ -537,7 +551,7 @@ class TestCruiseArbiterNonPcm:
   def test_auto_lower_replaces_open_prompt(self):
     self.auto(35)
     self.engage(35, 45)
-    self.frame(35, 25)
+    self.read_lower(35, 25)
     assert self.arb.state == SpeedLimitAssistState.active
     assert self.cap_mph() == 25
 
@@ -547,8 +561,44 @@ class TestCruiseArbiterNonPcm:
     self.press(ButtonType.accelCruise, 30, 30)
     self.settle_dial(31, 30)
     assert self.arb.state == SpeedLimitAssistState.inactive
-    self.frame(31, 25)
+    self.read_lower(31, 25)
     assert self.arb.state == SpeedLimitAssistState.active
+
+  @pytest.mark.parametrize("misread_frames, set_mph", [(5, 65), (LOWER_READ_FRAMES, 65), (LOWER_READ_FRAMES + 1, 25)])
+  def test_auto_lower_ignores_a_sign_misread_for_a_moment(self, misread_frames, set_mph):
+    self.auto(65)
+    self.engage(65, 65)
+    for _ in range(misread_frames):
+      self.frame(65, 25)
+    self.frame(self.set_mph(), 65)
+    assert self.set_mph() == set_mph
+
+  def test_auto_lower_ignores_a_misread_that_goes_blank(self):
+    self.auto(65)
+    self.engage(65, 65)
+    for _ in range(5):
+      self.frame(65, 25)
+    self.stop_reading(25)
+    self.read_lower(65, 25)
+    assert self.set_mph() == 65
+
+  def test_auto_lower_engaging_does_not_follow_an_old_limit(self):
+    """25 was read somewhere back; on this road nothing is."""
+    self.auto(65)
+    for _ in range(LOWER_READ_FRAMES + 1):
+      self.frame(65, 25)  # read, then taken off the road again
+    CS = car_struct.CarState()
+    self.arb.step(CS, False, self.v_cruise_kph, self.v_cruise_kph)
+    self.v_cruise_kph = 65 * CV.MPH_TO_KPH
+    read = self._lp
+    self.stop_reading(25)
+    self.engage(65, 25)
+    assert self.arb.state == SpeedLimitAssistState.inactive
+    assert self.set_mph() == 65
+    self._lp = read  # a sign shows it again
+    self.frame(65, 25)
+    assert self.arb.state == SpeedLimitAssistState.active
+    assert self.set_mph() == 25
 
   def test_auto_lower_waits_for_dialing_driver(self):
     self.auto(45)
@@ -562,5 +612,5 @@ class TestCruiseArbiterNonPcm:
       self.frame(45, 0, has_limit=False)
     assert self.arb.state == SpeedLimitAssistState.inactive
     self.v_cruise_kph = 255
-    self.frame(45, 30)
+    self.read_lower(45, 30)
     assert self.arb.state == SpeedLimitAssistState.preActive

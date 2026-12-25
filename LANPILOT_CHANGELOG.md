@@ -15,4 +15,8 @@ LanPilot 2026-12-24
 * Satellite count while driving, and a notice if a drive had no GPS.
 * LanPilot logo at startup and on the home button.
 * LANLINK in the sidebar shows the map app connection.
+* Fixed: Ask to Pass crashed the driving screen.
+* Fixed: Slow Without Asking used old or misread limits.
+* Fixed: map speed limits stayed on after GPS was lost.
+* Fixed: school zones hid limits on nearby streets.
 * Built on zoompilot v2026.12.20.

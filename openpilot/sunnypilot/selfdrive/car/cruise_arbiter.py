@@ -36,6 +36,10 @@ CONFIRM_REACTION_TIME = 1.  # s
 CONFIRM_REACTION_FRAMES = int(CONFIRM_REACTION_TIME / DT_CTRL)
 DRIVER_DIAL_FRAMES = int(DRIVER_DIAL_PERIOD / DT_CTRL)
 PRE_ACTIVE_GUARD_FRAMES = int(PRE_ACTIVE_GUARD_PERIOD / DT_CTRL)
+# Slow Without Asking takes a lower limit only after it has been read this long, so a sign misread for a
+# moment can't pull the set speed down and leave it there
+LOWER_READ_PERIOD = 1.  # s
+LOWER_READ_FRAMES = int(LOWER_READ_PERIOD / DT_CTRL)
 # Resolve a held prompt before cruise.py emits its first long-press repeat tick.
 LONG_PRESS_FRAMES = 50 - 1
 
@@ -82,6 +86,11 @@ class CruiseArbiter:
     self._target_conv_prev = 0
     self._slf = 0.  # speedLimitFinalLast, m/s
     self._has_limit = False
+    self._read_limit = (0., 0., False)  # the plan's latest speedLimit, speedLimitFinalLast and whether either is valid
+    self._read_now = False  # a source shows a limit now, not only earlier in the drive
+    self._lower_conv = 0  # a lower limit that has not been read long enough yet
+    self._lower_frames = 0
+    self._await_read = False  # engaged with only an old limit: it counts once it is read again
 
     self.long_enabled_prev = False
     self.long_engaged_timer = 0
@@ -122,9 +131,30 @@ class CruiseArbiter:
     if not self.applicable:
       return
     resolver = LP_SP.speedLimit.resolver
-    self._speed_limit = float(resolver.speedLimit)
-    self._slf = float(resolver.speedLimitFinalLast)
-    self._has_limit = bool(resolver.speedLimitValid or resolver.speedLimitLastValid)
+    self._read_limit = (float(resolver.speedLimit), float(resolver.speedLimitFinalLast),
+                        bool(resolver.speedLimitValid or resolver.speedLimitLastValid))
+    self._read_now = bool(resolver.speedLimitValid)
+    if not self.auto_lower:
+      self._take_limit()
+
+  def _take_limit(self) -> None:
+    """The limit this frame works with. With auto_lower a lower one, or the first of the drive, has to
+    be read for a while; until then the one before it stands."""
+    speed_limit, slf, has_limit = self._read_limit
+    conv = round(slf * self._conv)
+    if self.auto_lower and has_limit and (not self._has_limit or conv < self._target_conv()):
+      if conv != self._lower_conv or not self._read_now:
+        self._lower_conv, self._lower_frames = conv, 0
+      self._lower_frames += 1
+      if self._lower_frames <= LOWER_READ_FRAMES:
+        return
+    self._lower_conv = self._lower_frames = 0
+    self._speed_limit, self._slf, self._has_limit = speed_limit, slf, has_limit
+
+  @property
+  def _limit_is_read(self) -> bool:
+    """A source shows this limit now. The resolver keeps the last one for the rest of the drive."""
+    return self._read_now and round(self._read_limit[1] * self._conv) == self._target_conv()
 
   @property
   def _conv(self) -> float:
@@ -334,6 +364,8 @@ class CruiseArbiter:
     self._cluster_conv = round(v_cruise_cluster_kph * conv) if v_cruise_cluster_kph not in (V_CRUISE_UNSET, -1) else 0
     self.last_intent = CruiseIntent.none
 
+    if self.auto_lower:
+      self._take_limit()
     v_cruise_kph = self._classify_presses(CS, v_cruise_kph)
     self._v_cruise_kph = v_cruise_kph
 
@@ -343,10 +375,14 @@ class CruiseArbiter:
 
     if self.state != SessionState.disabled:
       limit_edge = self._limit_changed or self._prompt_deferred
+      if self._await_read and (self._limit_is_read or self._limit_changed):
+        self._await_read = False
+        limit_edge = True
       if not long_enabled or not self.enabled:
         self._set_state(SessionState.disabled)
         self._driver_dismissed = False
         self._prompt_deferred = False
+        self._await_read = False
 
       elif self.state in ACTIVE_STATES:
         if limit_edge and (self.auto_lower or confirm_needed_for_change(self._cluster_conv, self._target_conv(), self.is_metric)):
@@ -383,6 +419,10 @@ class CruiseArbiter:
         elif self.long_engaged_timer <= 0 and not self._dialing:
           if self._has_limit and self._target_conv() == self._cluster_conv:
             self._activate(from_prompt=False)
+          elif self._has_limit and self.auto_lower and not self._limit_is_read:
+            # an old limit, maybe from another road: too little to slow down for, or to ask about
+            self._await_read = True
+            self._set_state(SessionState.inactive)
           elif self._has_limit:
             self._enter_prompt()
           else:
