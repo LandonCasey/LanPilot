@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#4a1d6b">
+<meta name="theme-color" content="#008bd0">
 <title>LanPilot map</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
@@ -27,8 +27,8 @@
     <button id="hint-cancel" type="button">Cancel</button>
   </div>
 
-  <form id="split" aria-labelledby="split-title" novalidate hidden>
-    <h2 id="split-title"></h2>
+  <form id="split" aria-label="Mark this road" novalidate hidden>
+    <input id="split-name" maxlength="80" autocomplete="off" aria-label="Road name" placeholder="Road name">
     <p id="split-help" class="quiet"></p>
     <ol id="split-list"></ol>
     <label class="check"><input id="split-both" type="checkbox"> Same limits in the other direction</label>
@@ -97,9 +97,6 @@
       <button id="side-right" type="button" aria-pressed="false">Right</button>
     </div>
     <label id="chime-row" class="check"><input id="chime" type="checkbox"> Chime when I come up to it</label>
-    <label id="both-ways-row" class="check"><input id="both-ways" type="checkbox"> Same limit in the other direction</label>
-    <p id="speed-note" class="quiet">The car can act on this number, so copy it from the sign.</p>
-    <button id="mark-split" type="button">Split where the limit changes</button>
     <fieldset id="school-days">
       <legend>Days</legend>
       <div id="day-list" class="days"></div>

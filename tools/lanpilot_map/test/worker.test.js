@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { after, before, test } from "node:test";
-import { covers, cutPath, decodeTrack, distance, heading, limitKind, markedAlong, mergeTurns, MPH, nearest, pathAlong, pathLength, roadRuns, runs, speedKind, spotOn } from "../public/geo.js";
+import { covers, cutPath, decodeTrack, distance, heading, limitKind, markedAlong, markedRoads, mergeTurns, MPH, nearest, pathAlong, pathLength, roadRuns, runs, speedKind, spotOn } from "../public/geo.js";
 import { cleanMark } from "../src/validate.js";
 import { deviceToken, ownerToken, start, strangerToken, token } from "./harness.js";
 
@@ -257,17 +257,41 @@ test("a road's stretches are saved together, in place of the mark they came from
   const { id } = await (await post(speedMark)).json();
   const parts = [{ ...speedMark, speed_mph: 45 }, { ...speedMark, speed_mph: 35 }, { ...speedMark, speed_mph: 55 }];
   const refused = [
-    [{ marks: [] }, 400], [{ marks: "x" }, 400], [{ marks: [parts[0], { ...parts[1], speed_mph: 0 }], replaces: id }, 400], [{ marks: [turnMark] }, 400],
-    [{ marks: Array(21).fill(speedMark) }, 400], [{ marks: parts, replaces: 5 }, 400], [{ marks: parts, replaces: "nope" }, 404],
+    [{ marks: [] }, 400], [{ marks: "x" }, 400], [{ marks: [parts[0], { ...parts[1], speed_mph: 0 }], replaces: [id] }, 400], [{ marks: [turnMark] }, 400],
+    [{ marks: Array(21).fill(speedMark) }, 400], [{ marks: parts, replaces: 5 }, 400], [{ marks: parts, replaces: ["nope", id] }, 404], [{ marks: parts, replaces: id }, 400], [{ marks: parts, replaces: Array.from({ length: 91 }, (_, i) => `${i}`) }, 400],
   ];
   for (const [body, expected] of refused) assert.equal((await post(body)).status, expected);
-  assert.equal((await post({ marks: parts, replaces: id }, deviceToken())).status, 403);
+  assert.equal((await post({ marks: parts, replaces: [id] }, deviceToken())).status, 403);
   assert.deepEqual((await list()).map((m) => m.id), [id]);
 
   await call(`/api/marks/${id}`, { method: "PATCH", body: { enabled: false } });
-  const saved = await (await post({ marks: parts, replaces: id })).json();
+  const saved = await (await post({ marks: parts, replaces: [id] })).json();
   assert.deepEqual(await list(), saved);
   assert.deepEqual(saved.map((m) => [m.speed_mph, m.enabled]), [[45, false], [35, false], [55, false]]); // a mark that was off stays off
+  const again = await (await post({ marks: [speedMark], replaces: saved.map((m) => m.id) })).json(); // a whole road, back to one
+  assert.deepEqual(await list(), again);
   assert.equal((await (await post({ marks: [speedMark] })).json())[0].enabled, true);
   for (const m of await list()) await call(`/api/marks/${m.id}`, { method: "DELETE" });
+});
+
+test("stretches that meet are one road", () => {
+  const path = [[39, -98], [39.01, -98], [39.02, -98], [39.03, -98]];
+  const part = (from, to, more) => ({ kind: "speed", name: "Main", both_ways: true, enabled: true, speed_mph: 35, path: path.slice(from, to + 1), ...more });
+  const [a, b, c] = [part(0, 1), part(1, 2), part(2, 3)];
+  assert.deepEqual(markedRoads([c, turnMark, a, b]), [[a, b, c]]);
+  for (const other of [{ name: "Oak" }, { enabled: false }, { both_ways: false }]) assert.equal(markedRoads([a, { ...b, ...other }, c]).length, 3);
+  assert.deepEqual(markedRoads([a, c]), [[a], [c]]);
+  const back = part(1, 2, { path: [path[1], path[0]] });
+  assert.deepEqual(markedRoads([a, back]), [[a, back]]); // a loop
+  assert.deepEqual(markedRoads([a, { ...a }]).flat().length, 2);
+});
+
+test("cutting a road where it was cut before gives the same stretches", () => {
+  const path = Array.from({ length: 40 }, (_, i) => [39 + i * 0.0002, Number((-98 + Math.sin(i / 5) / 3000).toFixed(6))]);
+  const once = cutPath(path, [200, 513]);
+  const joined = once.flatMap((p, i) => (i ? p.slice(1) : p));
+  for (const nudge of [0, 1e-9, -1e-9]) { // a sum of lengths can land on either side of the point
+    let along = 0;
+    assert.deepEqual(cutPath(joined, once.slice(0, -1).map((p) => (along += pathLength(p)) + nudge)), once);
+  }
 });

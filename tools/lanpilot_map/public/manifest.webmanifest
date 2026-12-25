@@ -3,7 +3,7 @@
   "short_name": "LanPilot",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#4a1d6b",
-  "theme_color": "#4a1d6b",
+  "background_color": "#008bd0",
+  "theme_color": "#008bd0",
   "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
 }

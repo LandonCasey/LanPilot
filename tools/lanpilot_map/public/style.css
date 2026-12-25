@@ -1,14 +1,15 @@
 :root {
   color-scheme: light dark;
-  --brand: #4a1d6b;
-  --bg: light-dark(#ffffff, #17101d);
-  --raised: light-dark(#f4eef8, #251a2e);
-  --line: light-dark(#dccfe6, #3d2d4a);
-  --ink: light-dark(#1f1527, #f3ecf7);
-  --quiet: light-dark(#5f5068, #b9a8c5);
-  --accent: light-dark(#6b2a9b, #cfa0f0);
-  --on-accent: light-dark(#ffffff, #220c33);
+  --brand: #008bd0;
+  --bg: light-dark(#ffffff, #0a141b);
+  --raised: light-dark(#eaf6fd, #11222d);
+  --line: light-dark(#c3dfee, #234152);
+  --ink: light-dark(#0b1f2b, #eaf6fc);
+  --quiet: light-dark(#48626f, #9dbccb);
+  --accent: light-dark(#0076bd, #35c2ff);
+  --on-accent: light-dark(#ffffff, #00202f);
   --danger: light-dark(#a8182d, #ff9aa6);
+  --picked: #ff7a00;
 }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
@@ -39,13 +40,14 @@ h3 { font-size: 17px; }
 #drive-detail h3 { margin-top: 12px; }
 
 main { position: relative; }
-#map { position: absolute; inset: 0; background: light-dark(#e9e4ec, #2a2130); }
+#map { position: absolute; inset: 0; background: light-dark(#e2ebf0, #1c2a33); }
 .leaflet-container { font: inherit; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--bg); color: var(--ink); }
 .leaflet-popup-content { margin: 12px 14px; font-size: 15px; }
 .leaflet-popup-content dl { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 6px 0 0; }
 .leaflet-popup-content dt { color: var(--quiet); }
 .leaflet-popup-content dd { margin: 0; }
+.leaflet-popup-content button { margin-top: 10px; }
 
 .pin {
   display: grid;
@@ -65,7 +67,7 @@ main { position: relative; }
 #legend { margin-bottom: 10px; }
 #legend-items { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 8px 4px 0; font-size: 14px; }
 #legend-items li { display: flex; align-items: center; gap: 5px; }
-.swatch { width: 18px; height: 7px; border-radius: 4px; outline: 1.5px solid #2a1038; }
+.swatch { width: 18px; height: 7px; border-radius: 4px; outline: 1.5px solid #04263b; }
 #hint {
   position: absolute;
   z-index: 1000;
@@ -92,7 +94,7 @@ main { position: relative; }
   border-radius: 12px;
   box-shadow: 0 1px 6px #0005;
 }
-#split h2 { font-size: 17px; overflow-wrap: anywhere; }
+#split #split-name { min-height: 40px; font-size: 17px; font-weight: 700; }
 #split .quiet { margin: 0; font-size: 14px; }
 #split .actions { margin-top: 0; }
 #split-list { display: grid; gap: 6px; max-height: 26vh; margin: 0; padding: 3px; overflow-y: auto; list-style: none; }
@@ -142,6 +144,11 @@ h2:focus-visible { outline: none; }
 .row strong, .row span { display: block; overflow-wrap: anywhere; }
 .row span { font-size: 15px; color: var(--quiet); }
 .row.open strong { color: var(--accent); }
+.list li.picked { margin-inline: -8px; padding-inline: 8px; border-radius: 8px; background: color-mix(in srgb, var(--picked) 16%, transparent); box-shadow: inset 5px 0 var(--picked); }
+.list li.picked .row { padding-inline-start: 6px; }
+.list li.wide { flex-wrap: wrap; padding-bottom: 8px; }
+.list li.wide .row { flex: 1 1 100%; }
+.tools { display: flex; gap: 8px; }
 .list .small { padding-inline: 12px; font-size: 15px; }
 
 #drive-detail { padding: 12px 14px; margin-bottom: 8px; border-radius: 12px; background: var(--raised); }
@@ -162,7 +169,7 @@ input:not([type=checkbox]) { width: 100%; min-height: 46px; padding: 0 12px; bor
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
 .check input { width: 22px; height: 22px; accent-color: var(--accent); }
 
-#toast { position: fixed; z-index: 2000; inset: auto 16px 24px; margin: 0 auto; width: fit-content; padding: 12px 16px; border-radius: 12px; background: #2a1038; color: #fff; }
+#toast { position: fixed; z-index: 2000; inset: auto 16px 24px; margin: 0 auto; width: fit-content; padding: 12px 16px; border-radius: 12px; background: #04263b; color: #fff; }
 
 @media (min-width: 760px) {
   body { grid-template: auto minmax(0, 1fr) / 380px minmax(0, 1fr); }

@@ -17,6 +17,7 @@ LanPilot 2026-12-24
 * The chime can be turned off for single turns in the map app.
 * Speeds marked in the map app now count as speed limits.
 * The map app can split a road where the speed limit changes.
+* Map app: edit a marked road as a whole, and new blue colors.
 * School zone speeds can be ignored outside school hours.
 * Speed assist keeps an accepted limit if the sign blanks.
 * Satellite count while driving, and a notice if a drive had no GPS.
