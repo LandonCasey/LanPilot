@@ -141,6 +141,26 @@ export function pathLength(path) {
   return meters;
 }
 
+// The marked speeds as whole roads: stretches that meet end to end under one name are one road, in the order driven.
+export function markedRoads(marks) {
+  const speeds = marks.filter((m) => m.kind === "speed");
+  const place = (m, end) => JSON.stringify([end, m.name, m.both_ways, m.enabled]);
+  const starts = new Map(speeds.map((m) => [place(m, m.path[0]), m]));
+  const ends = new Set(speeds.map((m) => place(m, m.path.at(-1))));
+  const used = new Set();
+  const walk = (first) => {
+    const road = [];
+    for (let m = first; m && !used.has(m); m = starts.get(place(m, m.path.at(-1)))) {
+      used.add(m);
+      road.push(m);
+    }
+    return road;
+  };
+  const first = speeds.filter((m) => !ends.has(place(m, m.path[0])));
+  // what is left after those are loops, which start anywhere
+  return [...first, ...speeds].map(walk).filter((road) => road.length);
+}
+
 // The spot on a path nearest to another spot, as meters along the path and meters away from it.
 export function spotOn(path, at) {
   let best = { along: 0, away: Infinity };
@@ -168,10 +188,10 @@ export function cutPath(path, cuts) {
     for (; next < cuts.length && cuts[next] < before + length; next++) {
       const share = (cuts[next] - before) / length;
       const spot = [0, 1].map((k) => Number((from[k] + (to[k] - from[k]) * share).toFixed(6)));
-      pieces.at(-1).push(spot);
+      if (String(pieces.at(-1).at(-1)) !== String(spot)) pieces.at(-1).push(spot);
       pieces.push([spot]);
     }
-    pieces.at(-1).push(to);
+    if (pieces.at(-1).length > 1 || i === 1 || String(pieces.at(-1)[0]) !== String(to)) pieces.at(-1).push(to);
     before += length;
   }
   return pieces;
@@ -191,11 +211,11 @@ export function runs(rows, classify) {
 }
 
 export const SPEEDS = [
-  { label: "Under 15", below: 15, color: "#f6c9ff" },
-  { label: "15–30", below: 30, color: "#dc8cf2" },
-  { label: "30–45", below: 45, color: "#b04fd6" },
-  { label: "45–60 mph", below: 60, color: "#7a22a8" },
-  { label: "Over 60", below: Infinity, color: "#3d0a5e" },
+  { label: "Under 15", below: 15, color: "#c2ecff" },
+  { label: "15–30", below: 30, color: "#5ccbff" },
+  { label: "30–45", below: 45, color: "#009fe3" },
+  { label: "45–60 mph", below: 60, color: "#0062b8" },
+  { label: "Over 60", below: Infinity, color: "#002c5c" },
 ];
 export const speedKind = (row) => SPEEDS.findIndex((s) => row.v / MPH < s.below);
 
@@ -204,7 +224,7 @@ export const LIMITS = [
   { label: "They differ", color: "#e6194b" },
   { label: "Car only", color: "#2f7ed8" },
   { label: "Map only", color: "#f0b429" },
-  { label: "Neither", color: "#b8b0bd" },
+  { label: "Neither", color: "#aab6bd" },
 ];
 export function limitKind(row) {
   const [car, map] = [toMph(row.car), toMph(row.map)];

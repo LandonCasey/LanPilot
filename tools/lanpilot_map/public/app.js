@@ -1,4 +1,4 @@
-import { compass, cutPath, decodeTrack, distance, heading, limitKind, LIMITS, markedAlong, mergeTurns, miles, nearest, pathAlong, pathLength, roadRuns, runs, sameTurn, speedKind, SPEEDS, spotOn, toMph } from "./geo.js";
+import { compass, cutPath, decodeTrack, distance, heading, limitKind, LIMITS, markedAlong, markedRoads, mergeTurns, miles, nearest, pathAlong, pathLength, roadRuns, runs, sameTurn, speedKind, SPEEDS, spotOn, toMph } from "./geo.js";
 
 const L = window.L;
 const $ = (id) => document.getElementById(id);
@@ -10,6 +10,8 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
 map.attributionControl.setPrefix("Leaflet");
+map.createPane("picked").style.zIndex = 390; // under the roads and signs
+const pickedLayer = L.layerGroup().addTo(map);
 const driveLayer = L.layerGroup().addTo(map);
 const markLayer = L.layerGroup().addTo(map);
 const mergedLayer = L.layerGroup();
@@ -17,9 +19,12 @@ const draftLayer = L.layerGroup().addTo(map);
 
 let drives = [];
 let marks = [];
+let markItems = []; // the marks as the list shows them: a road's stretches are one item, { key, marks, path or at }
 let open = null; // { drive, rows }
 let colorBy = "speed";
 let draft = null; // the mark being placed
+let picked = null; // what was tapped last, on the map or in a list: { key, path or at }
+let pickedBy = null; // the map tap that picked it
 
 // ---------- helpers ----------
 
@@ -78,6 +83,38 @@ function pin(text, className, size) {
   return L.divIcon({ className: `pin ${className}`, html: el("span", { textContent: text }), iconSize: [size, size] });
 }
 
+// ---------- the picked road, turn or mark ----------
+
+// Lights a thing up on the map and in the lists. event is the tap, if it was on the map.
+function pick(thing, event) {
+  picked = thing;
+  pickedBy = event?.originalEvent ?? null;
+  showPicked();
+  if (event) document.querySelector("[role=tabpanel]:not([hidden]) li.picked")?.scrollIntoView({ block: "nearest" });
+}
+
+function showPicked() {
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--picked");
+  pickedLayer.clearLayers();
+  if (picked?.path) L.polyline(picked.path, { pane: "picked", color, weight: 22, opacity: 0.85, interactive: false }).addTo(pickedLayer);
+  if (picked?.at) L.circleMarker(picked.at, { pane: "picked", radius: 27, stroke: false, fillColor: color, fillOpacity: 0.85, interactive: false }).addTo(pickedLayer);
+  for (const item of document.querySelectorAll("li[data-key]")) {
+    const on = item.dataset.key === picked?.key;
+    item.classList.toggle("picked", on);
+    if (on) item.querySelector(".row").setAttribute("aria-current", "true");
+    else item.querySelector(".row").removeAttribute("aria-current");
+  }
+}
+
+// One line of a list that can be picked.
+function item(key, title, text, onPick, ...buttons) {
+  const go = el("button", { type: "button", className: "row" }, el("strong", { textContent: title }), el("span", { textContent: text }));
+  go.addEventListener("click", onPick);
+  const line = el("li", {}, go, ...buttons);
+  line.dataset.key = key;
+  return line;
+}
+
 // ---------- drives ----------
 
 async function loadDrives() {
@@ -99,6 +136,7 @@ function showDriveList() {
 
 async function openDrive(drive) {
   const { track } = await api(`drives/${drive.id}/track`);
+  pick(null);
   open = { drive, rows: await decodeTrack(track) };
   drawDrive();
   showDriveDetail();
@@ -109,6 +147,7 @@ async function openDrive(drive) {
 
 function closeDrive() {
   open = null;
+  pick(null);
   driveLayer.clearLayers();
   $("legend").hidden = true;
   $("drive-detail").hidden = true;
@@ -124,17 +163,17 @@ function drawDrive() {
   const [kinds, classify] = colorBy === "speed" ? [SPEEDS, speedKind] : [LIMITS, limitKind];
 
   const all = rows.map((r) => [r.lat, r.lon]);
-  L.polyline(all, { color: "#2a1038", weight: 9, interactive: false }).addTo(driveLayer);
+  L.polyline(all, { color: "#04263b", weight: 9, interactive: false }).addTo(driveLayer);
   for (const { kind, points } of runs(rows, classify)) {
     L.polyline(points, { color: kinds[kind].color, weight: 5, interactive: false }).addTo(driveLayer);
   }
   // a wide unseen line, so a finger can hit the road
   L.polyline(all, { opacity: 0, weight: 30, bubblingMouseEvents: true }).addTo(driveLayer)
-    .on("click", (e) => { if (!draft) showPoint(rows[nearest(rows, [e.latlng.lat, e.latlng.lng]).index]); });
+    .on("click", (e) => { if (!draft) showPoint(rows[nearest(rows, [e.latlng.lat, e.latlng.lng]).index], e); });
 
   for (const turn of drive.turns) {
     L.marker([turn.lat, turn.lon], { icon: pin(turn.dir === "left" ? "↰" : "↱", "", 30), title: `${turn.dir} turn`, bubblingMouseEvents: true })
-      .addTo(driveLayer).on("click", () => { if (!draft) showTurn(turn); });
+      .addTo(driveLayer).on("click", (e) => { if (!draft) showTurn(turn, e); });
   }
 
   $("legend-items").replaceChildren(...kinds.map(({ label, color }) => {
@@ -153,10 +192,15 @@ function popup(at, title, facts, ...extra) {
 
 const limit = (v) => (toMph(v) ? `${toMph(v)} mph` : "none seen");
 
-function showPoint(row) {
+const runKey = (run) => `road ${open.drive.id} ${run.from}`;
+const pickRun = (run, event) => pick({ key: runKey(run), path: pathAlong(open.rows, run.from, run.to) }, event);
+
+function showPoint(row, event) {
   const index = open.rows.indexOf(row);
   const run = roadRuns(open.rows).find((r) => r.from <= index && index <= r.to && r.to > r.from);
   const mark = markedAlong(open.rows, { from: index, to: index }, marks).found[0];
+  if (run) pickRun(run, event);
+  else pick(null);
   const { gap } = run ? markedAlong(open.rows, run, marks) : {};
   popup([row.lat, row.lon], row.road || "Unnamed road", [
     ["Your speed", `${toMph(row.v)} mph`],
@@ -164,7 +208,7 @@ function showPoint(row) {
     ["Limit from map", limit(row.map)],
     ...(mark ? [["You marked", `${mark.speed_mph} mph${mark.enabled ? "" : " (off)"}`]] : []),
     ["Cruise set to", row.set ? `${toMph(row.set)} mph` : "off"],
-  ], ...(mark ? [editButton(mark)] : gap && gap.from <= index && index <= gap.to ? [roadButton(run, gap, "Mark this road's speed")] : []));
+  ], ...(mark ? [editButton(mark, "Edit this road's speeds")] : gap && gap.from <= index && index <= gap.to ? [roadButton(run, gap, "Mark this road's speed")] : []));
 }
 
 const MIN_ROAD_METERS = 300;
@@ -172,7 +216,7 @@ const MIN_ROAD_METERS = 300;
 // Starts marking a driven road, or the part of it that has no mark yet.
 function roadButton({ road }, { from, to }, text) {
   const mark = el("button", { type: "button", className: "small", textContent: text });
-  mark.addEventListener("click", () => startSplit({ name: road.slice(0, 80), path: pathAlong(open.rows, from, to), speed_mph: knownLimit(open.rows[from]), both_ways: true }));
+  mark.addEventListener("click", () => startSplit({ name: road.slice(0, 80), path: pathAlong(open.rows, from, to), speeds: [knownLimit(open.rows[from])], both_ways: true }));
   return mark;
 }
 
@@ -186,15 +230,20 @@ function roadList() {
     const speeds = found.map((m) => `${m.speed_mph}${m.enabled ? "" : " (off)"}`).join(", ");
     const known = found.length ? `marked ${speeds} mph${gap ? ", part of it unmarked" : ""}`
       : limits > 0.9 ? "limit known from the map" : limits > 0.1 ? "limit known for part of it" : "no limit known";
-    const show = () => map.fitBounds(L.latLngBounds(pathAlong(open.rows, run.from, run.to)), { padding: [30, 30], animate: false });
-    const go = el("button", { type: "button", className: "row" },
-      el("strong", { textContent: run.road }), el("span", { textContent: `${miles(run.meters)} mi, ${known}` }));
-    go.addEventListener("click", show);
-    if (gap) return el("li", {}, go, roadButton(run, gap, found.length ? "Mark the rest" : "Mark speed"));
-    if (found.length === 1) return el("li", {}, go, editButton(found[0]));
-    const edit = el("button", { type: "button", className: "small", textContent: "Edit" });
-    edit.addEventListener("click", () => { show(); toast("Tap a speed sign on the map to edit that stretch."); });
-    return el("li", {}, go, edit);
+    const show = () => {
+      pickRun(run);
+      map.closePopup();
+      map.fitBounds(L.latLngBounds(picked.path), { padding: [30, 30], animate: false });
+    };
+    let button;
+    if (gap) button = roadButton(run, gap, found.length ? "Mark the rest" : "Mark speed");
+    else if (new Set(found.map(markItem)).size === 1) button = editButton(found[0]);
+    else {
+      button = el("button", { type: "button", className: "small", textContent: "Edit" });
+      button.addEventListener("click", () => { show(); toast("This road was marked in parts. Tap the part to edit on the map."); });
+    }
+    const buttons = gap && found.length ? [editButton(found[0]), button] : [button];
+    return item(runKey(run), run.road, `${miles(run.meters)} mi, ${known}`, show, ...buttons);
   });
 }
 
@@ -203,7 +252,10 @@ const markOn = (turn) => marks.find((m) => m.kind === "turn" && sameTurn({ dir: 
 
 const signalText = (turn) => (turn.signal_m === null ? "not used" : `${Math.round((turn.signal_m * 3.281) / 10) * 10} ft before`);
 
-function showTurn(turn) {
+const turnKey = (turn) => `turn ${turn.t}`;
+
+function showTurn(turn, event) {
+  pick({ key: turnKey(turn), at: [turn.lat, turn.lon] }, event);
   popup([turn.lat, turn.lon], markOn(turn)?.name || (turn.dir === "left" ? "Left turn" : "Right turn"), [
     ["Came in at", `${toMph(turn.v_approach)} mph`],
     ["Slowest", `${toMph(turn.v_min)} mph`],
@@ -229,11 +281,8 @@ function showDriveDetail() {
     const mark = markOn(turn);
     const speeds = `${turn.dir === "left" ? "Left" : "Right"}, ${toMph(turn.v_approach)} down to ${toMph(turn.v_min)} mph`;
     const blinker = `Blinker ${signalText(turn)}`;
-    const go = el("button", { type: "button", className: "row" },
-      el("strong", { textContent: mark?.name || speeds }),
-      el("span", { textContent: mark?.name ? `${speeds}. ${blinker}` : blinker }));
-    go.addEventListener("click", () => { map.setView([turn.lat, turn.lon], 17); showTurn(turn); });
-    return el("li", {}, go, nameButton(turn));
+    return item(turnKey(turn), mark?.name || speeds, mark?.name ? `${speeds}. ${blinker}` : blinker,
+      () => { map.setView([turn.lat, turn.lon], 17); showTurn(turn); }, nameButton(turn));
   });
 
   $("drive-detail").replaceChildren(
@@ -247,6 +296,7 @@ function showDriveDetail() {
     remove,
   );
   $("drive-detail").hidden = false;
+  showPicked();
 }
 
 // ---------- turns, from all drives together ----------
@@ -259,19 +309,20 @@ function showTurns() {
     const side = turn.dir === "left" ? "Left" : "Right";
     const title = markOn(turn)?.name || `${side} turn, heading ${compass(turn.hdg)}`;
     const speeds = `${toMph(turn.v_approach)} down to ${toMph(turn.v_min)} mph`;
-    const show = () => popup([turn.lat, turn.lon], title, [
-      ["Driven", `${turn.passes} times`],
-      ["Usually", speeds],
-      ["Blinker", `used ${turn.signaled} of ${turn.passes} times`],
-    ]);
+    const key = `all ${turn.lat} ${turn.lon} ${turn.dir} ${turn.hdg}`;
+    const show = (event) => {
+      pick({ key, at: [turn.lat, turn.lon] }, event);
+      popup([turn.lat, turn.lon], title, [
+        ["Driven", `${turn.passes} times`],
+        ["Usually", speeds],
+        ["Blinker", `used ${turn.signaled} of ${turn.passes} times`],
+      ]);
+    };
     L.marker([turn.lat, turn.lon], { icon: pin(`${turn.dir === "left" ? "↰" : "↱"}${turn.passes}`, "", 34), title, bubblingMouseEvents: true })
-      .addTo(mergedLayer).on("click", () => { if (!draft) show(); });
-    const go = el("button", { type: "button", className: "row" },
-      el("strong", { textContent: title }),
-      el("span", { textContent: `${side}, ${turn.passes} times, usually ${speeds}` }));
-    go.addEventListener("click", () => { map.setView([turn.lat, turn.lon], 17); show(); });
-    return el("li", {}, go, nameButton(turn));
+      .addTo(mergedLayer).on("click", (e) => { if (!draft) show(e); });
+    return item(key, title, `${side}, ${turn.passes} times, usually ${speeds}`, () => { map.setView([turn.lat, turn.lon], 17); show(); }, nameButton(turn));
   }));
+  showPicked();
 }
 
 // ---------- marks ----------
@@ -280,6 +331,18 @@ async function loadMarks() {
   marks = await api("marks");
   showMarks();
 }
+
+function groupMarks() {
+  const roads = new Map(markedRoads(marks).flatMap((road) => road.map((m) => [m, road])));
+  markItems = [];
+  for (const m of marks) {
+    const group = roads.get(m) ?? [m];
+    if (markItems.some((other) => other.marks === group)) continue;
+    const shape = m.at ? { at: m.at } : { path: group.flatMap((part, i) => (i ? part.path.slice(1) : part.path)) };
+    markItems.push({ key: `mark ${group[0].id}`, marks: group, ...shape });
+  }
+}
+const markItem = (m) => markItems.find((other) => other.marks.includes(m));
 
 const markSpot = (m) => m.at ?? m.path[Math.floor(m.path.length / 2)];
 const KIND_NAMES = { turn: "Turn", speed: "Speed section", stop: "Stop sign", school: "School zone" };
@@ -298,16 +361,18 @@ function markPin(m) {
   return pin(m.dir === "left" ? "↰" : "↱", `sign${off}`, 32);
 }
 
-function markSummary(m) {
+// parts are the stretches of a road, or the one mark there is
+function markSummary(...parts) {
+  const [m] = parts;
   if (m.kind === "stop") return `Stop sign, heading ${compass(m.hdg)}`;
   if (m.kind === "turn") return `${m.dir === "left" ? "Left" : "Right"} turn at ${m.speed_mph} mph, heading ${compass(m.hdg)}${m.chime === false ? ", no chime" : ""}`;
-  const length = pathLength(m.path);
+  const length = parts.reduce((sum, part) => sum + pathLength(part.path), 0);
   if (m.kind === "school") {
     const hours = m.hours.map(([from, to]) => `${clock(from)} to ${clock(to)}`).join(", ");
     return `${m.speed_mph} mph for ${miles(length)} mi, ${dayText(m.days)}, ${hours}`;
   }
-  const way = m.both_ways ? "both ways" : `heading ${compass(heading(m.path[0], m.path.at(-1)))}`;
-  return `${m.speed_mph} mph for ${miles(length)} mi, ${way}`;
+  const way = m.both_ways ? "both ways" : `heading ${compass(heading(m.path[0], parts.at(-1).path.at(-1)))}`;
+  return `${parts.map((part) => part.speed_mph).join(", ")} mph for ${miles(length)} mi, ${way}`;
 }
 
 function nameButton(turn) {
@@ -318,50 +383,91 @@ function nameButton(turn) {
   return save;
 }
 
-function editButton(mark) {
-  const edit = el("button", { type: "button", className: "small", textContent: "Edit" });
-  edit.addEventListener("click", () => openForm(mark));
+// For a speed, the whole road opens with all its stretches.
+function editButton(mark, text = "Edit") {
+  const edit = el("button", { type: "button", className: "small", textContent: text });
+  edit.addEventListener("click", () => {
+    if (mark.kind === "speed") editRoad(markItem(mark));
+    else openForm(mark);
+  });
   return edit;
 }
 
+function showMark(m, event) {
+  // on the open drive, its own details come with it
+  if (event && open && !$("drives").hidden && alongRoad(m.kind)) {
+    const { index, meters } = nearest(open.rows, [event.latlng.lat, event.latlng.lng]);
+    if (m.kind === "speed" && meters < SNAP_METERS && event.target instanceof L.Polyline) return showPoint(open.rows[index], event);
+  }
+  const { key, path, at, marks: parts } = markItem(m);
+  pick({ key, path, at }, event);
+  const facts = [["Saved as", markSummary(...parts)], ...(parts.length > 1 ? [["This stretch", `${m.speed_mph} mph`]] : [])];
+  const spot = event && event.target instanceof L.Polyline ? event.latlng : markSpot(m);
+  popup(spot, m.name || KIND_NAMES[m.kind], facts, editButton(m, parts.length > 1 ? "Edit this road's speeds" : "Edit"));
+}
+
 function showMarks() {
+  groupMarks();
+  if (picked?.key.startsWith("mark ") && !markItems.some((other) => other.key === picked.key)) picked = null;
   if (open) showDriveDetail(); // its turns show the names of their marks
   showTurns();
   markLayer.clearLayers();
   for (const m of marks) {
+    const tap = (e) => { if (!draft) showMark(m, e); };
     if (alongRoad(m.kind)) {
       L.polyline(m.path, { color: "#1a1a1a", weight: 4, dashArray: "2 8", opacity: m.enabled ? 1 : 0.4, interactive: false }).addTo(markLayer);
+      L.polyline(m.path, { opacity: 0, weight: 30, bubblingMouseEvents: true }).addTo(markLayer).on("click", tap); // unseen, for a finger
     }
-    L.marker(markSpot(m), { icon: markPin(m), zIndexOffset: 1000, title: m.name || markSummary(m), bubblingMouseEvents: true }).addTo(markLayer)
-      .on("click", () => { if (!draft) popup(markSpot(m), m.name || KIND_NAMES[m.kind], [["Saved as", markSummary(m)]], editButton(m)); });
+    L.marker(markSpot(m), { icon: markPin(m), zIndexOffset: 1000, title: m.name || markSummary(m), bubblingMouseEvents: true }).addTo(markLayer).on("click", tap);
   }
 
   $("marks-empty").hidden = marks.length > 0;
-  $("mark-list").replaceChildren(...marks.map((m) => {
-    const go = el("button", { type: "button", className: "row" },
-      el("strong", { textContent: m.name || KIND_NAMES[m.kind] }),
-      el("span", { textContent: markSummary(m) + (m.enabled ? "" : " (off)") }));
-    go.addEventListener("click", () => map.setView(markSpot(m), 16));
+  $("mark-list").replaceChildren(...markItems.map(({ key, marks: parts, path }) => {
+    const [m] = parts;
+    const show = () => {
+      if (path) map.fitBounds(L.latLngBounds(path), { padding: [40, 40], maxZoom: 17, animate: false });
+      else map.setView(m.at, 17);
+      if (path) pick({ key, path }); // its line here has the buttons, so no popup over the road
+      else showMark(m);
+    };
     const toggle = el("button", { type: "button", className: "small", textContent: m.enabled ? "Turn off" : "Turn on" });
     toggle.addEventListener("click", () => run(async () => {
-      await api(`marks/${m.id}`, "PATCH", { enabled: !m.enabled });
-      m.enabled = !m.enabled;
-      showMarks();
+      const enabled = !m.enabled;
+      try {
+        for (const part of parts) {
+          await api(`marks/${part.id}`, "PATCH", { enabled });
+          part.enabled = enabled;
+        }
+      } finally {
+        showMarks();
+      }
     }));
     const remove = el("button", { type: "button", className: "small danger", textContent: "Delete" });
     remove.addEventListener("click", () => run(async () => {
-      if (!(await confirmDelete(`Delete the mark "${m.name || markSummary(m)}"?`))) return;
-      await api(`marks/${m.id}`, "DELETE");
-      marks = marks.filter((other) => other.id !== m.id);
-      showMarks();
+      const what = parts.length > 1 ? `all ${parts.length} stretches of "${m.name || markSummary(...parts)}"` : `the mark "${m.name || markSummary(m)}"`;
+      if (!(await confirmDelete(`Delete ${what}?`))) return;
+      map.closePopup();
+      try {
+        for (const part of parts) {
+          await api(`marks/${part.id}`, "DELETE");
+          marks = marks.filter((other) => other.id !== part.id);
+        }
+      } finally {
+        showMarks();
+      }
     }));
-    return el("li", {}, go, editButton(m), toggle, remove);
+    const line = item(key, m.name || KIND_NAMES[m.kind], markSummary(...parts) + (m.enabled ? "" : " (off)"), show,
+      el("div", { className: "tools" }, editButton(m), toggle, remove));
+    line.classList.add("wide");
+    return line;
   }));
+  showPicked();
 }
 
 // Placing a mark: taps collect in draft.taps, then the form asks for the rest.
 function startDraft(kind) {
   draft = { kind, taps: [] };
+  pick(null);
   map.closePopup();
   $("hint").hidden = false;
   document.body.classList.add("placing");
@@ -378,23 +484,31 @@ function endDraft() {
 
 // Marking a road's speeds: a tap on the road cuts it where the sign changes, and each stretch gets its own number.
 // draft.cuts are meters along draft.path; draft.speeds has one box's text for each stretch.
-const STRETCH_COLORS = ["#b3131b", "#0b5cad", "#8a4b00", "#6b2a9b", "#00695c"];
+const STRETCH_COLORS = ["#b3131b", "#0b5cad", "#8a4b00", "#ad1457", "#00695c"];
 const MIN_STRETCH = 50; // meters
 const MAX_STRETCHES = 20;
 
-// mark is a speed mark; with an id, the stretches take that saved mark's place
-function startSplit({ id = null, name, path, speed_mph, both_ways }) {
-  draft = { kind: "split", id, name, path, length: pathLength(path), cuts: [], speeds: [String(speed_mph ?? "")] };
+function editRoad({ marks: parts, path }) {
+  let along = 0;
+  const cuts = parts.slice(0, -1).map((part) => (along += pathLength(part.path)));
+  startSplit({ ids: parts.map((part) => part.id), name: parts[0].name, path, cuts, speeds: parts.map((part) => part.speed_mph), both_ways: parts[0].both_ways });
+}
+
+// ids are the saved marks that the stretches take the place of
+function startSplit({ ids = [], name, path, cuts = [], speeds, both_ways }) {
+  if (draft) endDraft();
+  draft = { kind: "split", ids, path, length: pathLength(path), cuts, speeds: speeds.map((speed) => String(speed ?? "")) };
+  pick(null);
   map.closePopup();
   $("toast").hidden = true;
   $("split").hidden = false;
   document.body.classList.add("placing");
-  $("split-title").textContent = name || "Mark this road";
+  $("split-name").value = name;
   $("split-both").checked = both_ways;
   markLayer.remove(); // a sign would catch the taps on the road under it
   showSplit();
   map.invalidateSize();
-  showStretch(path, 110); // room for two more stretches
+  showStretch(path, cuts.length ? 0 : 110); // room for two more stretches
 }
 
 // Brings part of the road into the map that the panel leaves free.
@@ -486,11 +600,12 @@ function showSplit(changed) {
 
 $("split").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const { ids } = draft;
   const boxes = [...$("split-list").querySelectorAll("input")];
   const wrong = boxes.findIndex((box) => !box.validity.valid);
   if (wrong >= 0) return splitError(`Stretch ${wrong + 1} needs a whole number from 5 to 85.`);
   const pieces = cutPath(draft.path, draft.cuts);
-  const stretches = pieces.map((path, i) => ({ kind: "speed", name: draft.name, path, speed_mph: Number(boxes[i].value), both_ways: $("split-both").checked }))
+  const stretches = pieces.map((path, i) => ({ kind: "speed", name: $("split-name").value.trim(), path, speed_mph: Number(boxes[i].value), both_ways: $("split-both").checked }))
     .filter((mark) => mark.speed_mph);
   if (!stretches.length) return splitError("Enter the limit on the sign.");
   if (stretches.length < pieces.length && !draft.skip) {
@@ -500,11 +615,12 @@ $("split").addEventListener("submit", async (event) => {
   }
   $("split-save").disabled = true;
   try {
-    const replaces = draft.id;
-    const saved = await api("marks", "POST", { marks: stretches, replaces });
-    marks = [...saved, ...marks.filter((m) => m.id !== replaces)];
+    const saved = await api("marks", "POST", { marks: stretches, replaces: ids });
+    marks = [...saved, ...marks.filter((m) => !ids.includes(m.id))];
     endDraft();
     showMarks();
+    const { key, path } = markItem(saved[0]);
+    pick({ key, path });
     toast(saved.length === 1 ? "Saved." : `Saved ${saved.length} stretches.`);
   } catch (e) {
     splitError(e instanceof TypeError ? "Can't reach the app. Check your connection." : e.message);
@@ -538,8 +654,11 @@ function updateHint() {
   }
 }
 
-map.on("click", ({ latlng }) => {
-  if (!draft) return;
+map.on("click", ({ latlng, originalEvent }) => {
+  if (!draft) {
+    if (originalEvent !== pickedBy) pick(null); // a tap beside everything
+    return;
+  }
   const at = [latlng.lat, latlng.lng].map((x) => Number(x.toFixed(6)));
   if (draft.kind === "split") {
     const finger = distance(at, Object.values(map.containerPointToLatLng(map.latLngToContainerPoint(latlng).add([28, 0]))).slice(0, 2));
@@ -589,20 +708,18 @@ function openForm(mark) {
   const isStop = mark.kind === "stop";
   const isSchool = mark.kind === "school";
   $("mark-title").textContent = `${mark.id ? "Edit" : "Save"} this ${KIND_NAMES[mark.kind].toLowerCase()}`;
-  $("mark-speed-label").textContent = isTurn ? "Comfortable speed (mph)" : isSchool ? "School speed on the sign (mph)" : "Speed limit on the sign (mph)";
-  $("mark-name").placeholder = isTurn ? "Turn back towards the house" : isStop ? "Stop sign" : isSchool ? "School name" : "";
+  $("mark-speed-label").textContent = isTurn ? "Comfortable speed (mph)" : "School speed on the sign (mph)";
+  $("mark-name").placeholder = isTurn ? "Turn back towards the house" : isStop ? "Stop sign" : "School name";
   $("mark-name").value = mark.name;
   $("mark-speed").value = mark.speed_mph ?? "";
   $("mark-speed").disabled = isStop; // so the empty box does not stop the form
   $("mark-speed-label").hidden = $("mark-stepper").hidden = isStop;
   $("turn-side").hidden = $("chime-row").hidden = !isTurn;
   $("chime").checked = mark.chime ?? true;
-  $("both-ways-row").hidden = $("speed-note").hidden = $("mark-split").hidden = mark.kind !== "speed";
   $("school-days").hidden = $("school-hours").hidden = !isSchool;
   showDays(mark.days ?? SCHOOL_DAYS);
   $("hour-list").replaceChildren(); // a hidden empty time would stop the other forms
   if (isSchool) for (const hours of mark.hours ?? [["", ""], ["", ""]]) addHours(hours);
-  $("both-ways").checked = mark.both_ways ?? false;
   $("mark-error").hidden = true;
   showSide();
   $("mark-dialog").showModal();
@@ -636,7 +753,7 @@ function openRoadForm() {
   const { kind } = draft;
   endDraft();
   if (kind === "school") return openForm({ kind, name: "", path });
-  startSplit({ name: row?.road.slice(0, 80) ?? "", path, speed_mph: row && knownLimit(row), both_ways: true });
+  startSplit({ name: row?.road.slice(0, 80) ?? "", path, speeds: [row && knownLimit(row)], both_ways: true });
 }
 
 function showSide() {
@@ -660,7 +777,6 @@ $("mark-form").addEventListener("submit", async (event) => {
   const mark = { ...form, name: $("mark-name").value.trim() };
   if (mark.kind !== "stop") mark.speed_mph = Number($("mark-speed").value);
   if (mark.kind === "turn") mark.chime = $("chime").checked;
-  if (mark.kind === "speed") mark.both_ways = $("both-ways").checked;
   if (mark.kind === "school") {
     Object.assign(mark, { days: formDays(), hours: formHours() });
     if (!mark.days.length) return formError("Choose at least one day.");
@@ -694,6 +810,7 @@ function showTab(name) {
   }
   // the merged turns take the place of the open drive's own
   map.closePopup();
+  pick(null);
   if (name === "turns") {
     driveLayer.remove();
     mergedLayer.addTo(map);
@@ -720,10 +837,6 @@ on("add-school", () => startDraft("school"));
 on("add-hours", () => addHours(["", ""]));
 on("hint-next", openRoadForm);
 on("split-cancel", endDraft);
-on("mark-split", () => {
-  $("mark-dialog").close();
-  startSplit({ ...form, name: $("mark-name").value.trim(), speed_mph: $("mark-speed").value, both_ways: $("both-ways").checked });
-});
 on("slower", () => nudge($("mark-speed"), -5));
 on("faster", () => nudge($("mark-speed"), 5));
 on("side-left", () => { form.dir = "left"; showSide(); });

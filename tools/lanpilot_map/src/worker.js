@@ -4,6 +4,7 @@ import { cleanDrive, cleanMark, DRIVE_ID } from "./validate.js";
 const MAX_BODY = 2_500_000;
 const MAX_MARKS = 2000;
 const MAX_STRETCHES = 20; // the free plan allows 50 database queries for one request
+const MAX_REPLACED = 90; // and 100 values in one query
 
 const SECURITY_HEADERS = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
@@ -59,24 +60,26 @@ async function driveRoutes(request, db, who, [id, part]) {
   return fail(405, "Not allowed");
 }
 
-// Saves a road's stretches together, in place of the mark they were split from if there is one: all of it or nothing.
-async function saveStretches(db, { marks: sent, replaces = null }) {
+// Saves a road's stretches together, in place of its old marks if it has any: all of it or nothing.
+async function saveStretches(db, { marks: sent, replaces = [] }) {
   if (!Array.isArray(sent) || sent.length < 1 || sent.length > MAX_STRETCHES) return fail(400, "Not stretches");
   const marks = sent.map(cleanMark);
-  if (marks.some((m) => m?.kind !== "speed") || !(replaces === null || typeof replaces === "string")) return fail(400, "Not stretches");
+  const ids = Array.isArray(replaces) ? [...new Set(replaces)] : null;
+  if (marks.some((m) => m?.kind !== "speed") || !ids || ids.length > MAX_REPLACED || ids.some((id) => typeof id !== "string")) return fail(400, "Not stretches");
   const { n } = await db.prepare("SELECT COUNT(*) AS n FROM marks").first();
   if (n + marks.length > MAX_MARKS) return fail(409, "Too many marks");
-  const old = replaces && await db.prepare("SELECT enabled FROM marks WHERE id = ?").bind(replaces).first();
-  if (replaces !== null && !old) return fail(404, "Not found");
+  const these = `(${ids.map(() => "?").join()})`;
+  const { results: old } = await db.prepare(`SELECT enabled FROM marks WHERE id IN ${these}`).bind(...ids).all();
+  if (old.length !== ids.length) return fail(404, "Not found");
 
-  const enabled = old ? old.enabled === 1 : true;
+  const enabled = old.every((mark) => mark.enabled === 1);
   const now = Date.now();
   // the list shows the newest first, so the first stretch gets the latest time
   const rows = marks.map((mark, i) => ({ id: crypto.randomUUID(), created_ms: now + marks.length - 1 - i, enabled, ...mark }));
   await db.batch([
     ...rows.map((row, i) => db.prepare("INSERT INTO marks (id, created_ms, enabled, mark) VALUES (?, ?, ?, ?)")
       .bind(row.id, row.created_ms, enabled ? 1 : 0, JSON.stringify(marks[i]))),
-    ...(old ? [db.prepare("DELETE FROM marks WHERE id = ?").bind(replaces)] : []),
+    ...(ids.length ? [db.prepare(`DELETE FROM marks WHERE id IN ${these}`).bind(...ids)] : []),
   ]);
   return json(rows, 201);
 }
