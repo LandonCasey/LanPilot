@@ -1,9 +1,9 @@
 """
-Finds out why no speed limit comes from the map. Run it on the comma with the car off:
+Finds out why no speed limit comes from the map: is it missing from the downloaded files, or lost after them. Run it on the comma with the car off:
 
   PYTHONPATH=/data/openpilot python map_check.py [logs folder]
 
-It only reads: the settings, the downloaded map files and the small logs of the last real drive. It prints no
+It only reads: the settings, the downloaded map files and the small logs of the last real drives. It prints no
 positions, road names, place names or dates, so the output is safe to paste in a chat.
 """
 import glob
@@ -12,8 +12,11 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections import Counter, defaultdict
+from functools import cache
 
+import capnp
 import zstandard
 
 from openpilot.cereal import log
@@ -22,12 +25,103 @@ from openpilot.common.params import Params, UnknownKeyName
 from openpilot.sunnypilot.mapd import MAPD_PATH
 
 LOGS = "/data/media/0/realdata"
+DRIVES = 6
+FAST = 50 / 2.23694
+NEAR = 0.0005  # degrees, about 50 m
+SAMPLE = 8  # every so many map files are counted for the state as a whole
 MIN_MOVING = 120  # s above MOVING_SPEED; less is the car parked with the ignition on, or being moved
 MOVING_SPEED = 10 / 2.23694
 MAX_FIX_AGE = 10.  # s, as in speed_limit_resolver.py
 GPS_SERVICES = ("gpsLocation", "gpsLocationExternal")
-PROCESSES = ("mapd", "mapd_manager", "gps_fuser", "qcomgpsd")
 MODES = {0: "Off", 1: "Information", 2: "Warning", 3: "Assist"}
+
+
+# the map files' layout, from mapd's offline.capnp
+SCHEMA = """@0xda3a0d9284ca402f;
+struct Way {
+  name @0 :Text;
+  ref @1 :Text;
+  maxSpeed @2 :Float64;
+  minLat @3 :Float64;
+  minLon @4 :Float64;
+  maxLat @5 :Float64;
+  maxLon @6 :Float64;
+  nodes @7 :List(Coordinates);
+  lanes @8 :UInt8;
+  advisorySpeed @9 :Float64;
+  hazard @10 :Text;
+  oneWay @11 :Bool;
+  maxSpeedForward @12 :Float64;
+  maxSpeedBackward @13 :Float64;
+}
+struct Coordinates {
+  latitude @0 :Float64;
+  longitude @1 :Float64;
+}
+struct Offline {
+  minLat @0 :Float64;
+  minLon @1 :Float64;
+  maxLat @2 :Float64;
+  maxLon @3 :Float64;
+  ways @4 :List(Way);
+  overlap @5 :Float64;
+}
+"""
+
+
+@cache
+def load_schema():
+  with tempfile.NamedTemporaryFile("w", suffix=".capnp") as f:
+    f.write(SCHEMA)
+    f.flush()
+    return capnp.load(f.name)
+
+
+def has_limit(way):
+  return max(way.maxSpeed, way.maxSpeedForward, way.maxSpeedBackward) > 0
+
+
+class MapFiles:
+  def __init__(self, folder):
+    self.offline = load_schema().Offline
+    self.paths = sorted(os.path.join(base, name) for base, _, names in os.walk(folder) for name in names)
+    self.size = sum(os.path.getsize(p) for p in self.paths) / 1e6
+    self.newest = max(map(os.path.getmtime, self.paths), default=0.)
+    self.areas = []
+    for path in self.paths:  # a file's name holds its corners
+      corners = [float(x) for x in re.findall(r"-?\d+\.\d+", os.path.basename(path))]
+      if len(corners) == 4:
+        self.areas.append((corners, path))
+    self.roads = {}  # path -> {road name: [(box, has a limit)]}
+
+  def ways(self, path):
+    with open(path, "rb") as f:
+      return self.offline.from_bytes_packed(f.read(), traversal_limit_in_words=2 ** 62).ways
+
+  def file_at(self, lat, lon):
+    return next((path for (a, b, c, d), path in self.areas if a <= lat <= c and b <= lon <= d), None)
+
+  def limit_at(self, lat, lon, road):
+    """Whether the road of this name here has a limit in the file, or None if the road isn't found."""
+    path = self.file_at(lat, lon)
+    if path is None:
+      return None
+    if path not in self.roads:
+      self.roads[path] = defaultdict(list)
+      for w in self.ways(path):
+        self.roads[path][w.name or w.ref].append(((w.minLat - NEAR, w.minLon - NEAR, w.maxLat + NEAR, w.maxLon + NEAR), has_limit(w)))
+    here = [limit for (a, b, c, d), limit in self.roads[path][road] if a <= lat <= c and b <= lon <= d]
+    return any(here) if here else None
+
+  def state(self):
+    """Share of road pieces with a limit, by kind of road."""
+    total, limit = Counter(), Counter()
+    for path in self.paths[::SAMPLE]:
+      for w in self.ways(path):
+        kind = {"I ": "interstates", "US": "US highways", "AL": "state highways"}.get(w.ref[:2], "other roads")
+        total[kind] += 1
+        limit[kind] += has_limit(w)
+    return {kind: f"{100 * limit[kind] / n:.0f}% of {n}" for kind, n in total.most_common()}
 
 
 def read_events(path):
@@ -61,8 +155,8 @@ class Drive:
     self.v = 0.
     self.fix_t = dict.fromkeys(GPS_SERVICES, -math.inf)
     self.counts = Counter()  # one per map message, about one a second, on the move only
-    self.processes = defaultdict(Counter)
-    self.spots = set()
+    self.position = None
+    self.samples = Counter()  # (position, road name) -> seconds
     for path in paths:
       for event in read_events(path):
         self.add(event)
@@ -76,10 +170,6 @@ class Drive:
     elif which in GPS_SERVICES:
       if getattr(event, which).hasFix:
         self.fix_t[which] = t
-    elif which == "managerState":
-      for p in event.managerState.processes:
-        if p.name in PROCESSES:
-          self.processes[p.name]["on" if p.running else f"off, exit code {p.exitCode}"] += 1
     elif self.v <= MOVING_SPEED:
       return
     elif which == "gpsLocationSP":
@@ -87,12 +177,18 @@ class Drive:
       self.counts["joined"] += 1
       if event.valid and m.hasFix:
         self.counts["joined position"] += 1
-        self.spots.add((round(m.latitude, 3), round(m.longitude, 3)))
+        self.position = (round(m.latitude, 4), round(m.longitude, 4))
     elif which == "liveMapDataSP":
       m = event.liveMapDataSP
       self.counts["map"] += 1
       self.counts["map road"] += bool(m.roadName)
       self.counts["map limit"] += m.speedLimitValid
+      if self.v > FAST:
+        self.counts["fast"] += 1
+        self.counts["fast road"] += bool(m.roadName)
+        self.counts["fast limit"] += m.speedLimitValid
+      if self.position and m.roadName:
+        self.samples[self.position, m.roadName] += 1
       for service, fix_t in self.fix_t.items():
         self.counts[service] += abs(t - fix_t) < MAX_FIX_AGE
     elif which == "longitudinalPlanSP":
@@ -103,54 +199,22 @@ class Drive:
     return 100 * self.counts[what] / self.counts[of] if self.counts[of] else 0.
 
 
-def map_files(folder):
-  """How many, their size in MB, and the area each covers (its name holds the corners)."""
-  number, size, areas = 0, 0, []
-  for base, _, names in os.walk(folder):
-    for name in names:
-      number += 1
-      size += os.path.getsize(os.path.join(base, name))
-      corners = [float(x) for x in re.findall(r"-?\d+\.\d+", name)]
-      if len(corners) == 4:
-        areas.append(corners)
-  return number, size / 1e6, areas
-
-
-def covered(spots, areas):
-  """Share of the drive inside a downloaded map file, or None when that can't be told."""
-  if not spots or not areas:
-    return None
-  return 100 * sum(any(a <= lat <= c and b <= lon <= d for a, b, c, d in areas) for lat, lon in spots) / len(spots)
-
-
-def verdict(files, coverage, drive, own):
-  if not files:
-    return "No map is downloaded. Pick your country and state in Settings > OSM."
-  if drive is None:
-    return "A map is downloaded, but there is no real drive in the logs to check."
-  if not drive.counts["map"]:
-    return "The map reader's messages are missing from the drive."
-  if drive.share("map limit") >= 5:
-    if drive.share("plan limit", "plan") >= 5:
-      return "Limits came from the map and were used, so the screen is what to check."
-    if drive.share(own) < 50:
-      return "The map had limits, but they were held back: the comma's own GPS had no recent fix."
-    return "The map had limits, but the planner dropped them. That is a bug in LanPilot."
-  if drive.share("joined position", "joined") < 50:
-    return "The map reader got no position for most of the drive."
-  if not drive.processes["mapd"]["on"]:
-    return "The map program was not running."
-  if coverage is not None and coverage < 50:
-    return "The downloaded map doesn't cover where you drove. Check the state in Settings > OSM."
-  if drive.share("map road") < 5:
-    return "Map, position and program were there, but it found no road. The map files or the program are at fault."
-  return "The map knew the road, but has almost no speed limits for it."
+def check_files(drive, files):
+  """Share of the time on a known road, that the downloaded file has a limit for it."""
+  found = limit = 0
+  for ((lat, lon), road), seconds in drive.samples.items():
+    here = files.limit_at(lat, lon, road)
+    if here is not None:
+      found += seconds
+      limit += seconds * here
+  return found, 100 * limit / found if found else 0.
 
 
 def main(root):
   params = Params()
   if not params.get_bool("IsOffroad"):
     return print("The car is on. Turn it off, wait a minute, and run this again.")
+  os.nice(19)
 
   def setting(key):
     try:
@@ -158,43 +222,45 @@ def main(root):
     except UnknownKeyName:
       return "not in this version"
 
-  print("LANPILOT MAP CHECK 1")
+  print("LANPILOT MAP CHECK 2")
   version = subprocess.run(["git", "-C", os.path.dirname(MAPD_PATH), "log", "-1", "--format=%h"], capture_output=True, text=True).stdout.strip()
   mode = setting("SpeedLimitMode")
   own = "gpsLocationExternal" if params.get_bool("UbloxAvailable") else "gpsLocation"
-  print("LanPilot version:", version or "unknown", "| Speed Limit:", MODES.get(mode, mode), "| policy:", setting("SpeedLimitPolicy"),
-        "| family mode:", setting("FamilyMode"), "| Jetson GPS:", setting("UsbGps"), "| own GPS:", own)
+  print("LanPilot version:", version or "unknown", "| Speed Limit:", MODES.get(mode, mode), "| policy:", setting("SpeedLimitPolicy"))
+  files = MapFiles(os.path.join(Paths.mapd_root(), "offline"))
+  print(f"map files: {len(files.paths)}, {files.size:.0f} MB")
+  print("road pieces with a limit in them:", files.state())
 
-  state = params.get("OsmStateName")
-  print("country picked:", bool(params.get("OsmLocationName")), "| state picked:", "all" if state == "All" else bool(state),
-        "| download ever asked for:", float(params.get("OsmDownloadedDate") or 0) > 0)
-  files, size, areas = map_files(os.path.join(Paths.mapd_root(), "offline"))
-  print(f"map files: {files}, {size:.0f} MB")
-  running = subprocess.run(["pgrep", "-f", MAPD_PATH], capture_output=True).returncode == 0
-  print("map program: file", "there" if os.path.isfile(MAPD_PATH) else "MISSING", "| may run:", os.access(MAPD_PATH, os.X_OK), "| running now:", running)
-
-  drive = None
+  number = known = file_limit = map_limit = 0
   for paths in small_logs(root):
-    print("looking for your last drive   ", end="\r", file=sys.stderr, flush=True)
+    print("looking for your drives   ", end="\r", file=sys.stderr, flush=True)
     drive = Drive(paths)
-    if drive.moving >= MIN_MOVING:
+    if drive.moving < MIN_MOVING:
+      continue
+    number += 1
+    found, share = check_files(drive, files)
+    known += found
+    file_limit += found * share / 100
+    map_limit += drive.counts["map limit"]
+    before = files.newest < os.path.getmtime(paths[0])
+    print(f"drive {number}: {drive.moving / 60:.0f} min moving | map downloaded before it: {before} | own GPS fix {drive.share(own):.0f}%",
+          f"| position {drive.share('joined position', 'joined'):.0f}% | knew the road {drive.share('map road'):.0f}%",
+          f"| had a limit {drive.share('map limit'):.0f}%, used {drive.share('plan limit', 'plan'):.0f}%",
+          f"| over 50 mph: {drive.counts['fast'] / 60:.0f} min, knew the road {drive.share('fast road', 'fast'):.0f}%,",
+          f"limit {drive.share('fast limit', 'fast'):.0f}%",
+          f"| same roads in the files: {found / 60:.0f} min found, {share:.0f}% with a limit")
+    if number == DRIVES:
       break
-    drive = None
 
-  coverage = None
-  if drive is not None:
-    coverage = covered(drive.spots, areas)
-    print(f"\nLAST DRIVE: {drive.moving / 60:.0f} minutes moving, share of that time:")
-    for service in GPS_SERVICES:
-      print(f"  fix in the last 10 s from {service}: {drive.share(service):.0f}%")
-    print(f"  position for the map: {drive.share('joined position', 'joined'):.0f}%")
-    print("  inside a downloaded map:", "can't tell" if coverage is None else f"{coverage:.0f}%")
-    print(f"  map knew the road: {drive.share('map road'):.0f}%")
-    print(f"  map had a limit: {drive.share('map limit'):.0f}%")
-    print(f"  limit used: {drive.share('plan limit', 'plan'):.0f}%")
-    print("  programs:", {name: dict(drive.processes[name]) for name in PROCESSES})
-
-  print("\nLIKELY CAUSE:", verdict(files, coverage, drive, own))
+  if not known:
+    cause = "The roads you drove were not found in the map files, so this can't tell."
+  elif file_limit < 0.05 * known:
+    cause = "The downloaded map has almost no limits for the roads you drove."
+  elif map_limit < 0.5 * file_limit:
+    cause = "The downloaded map has limits for roads you drove, but they got lost on the comma."
+  else:
+    cause = "The map gave limits where it has them."
+  print("\nLIKELY CAUSE:", cause)
 
 
 if __name__ == "__main__":
