@@ -14,6 +14,7 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.lanpilot import family_mode
+from openpilot.sunnypilot.lanpilot.marked_speeds import MarkedLimit, load_speeds
 from openpilot.sunnypilot.lanpilot.school_zones import MAX_FIX_AGE, MIN_HEADING_SPEED, SchoolHours, load_zones
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
@@ -54,6 +55,8 @@ class SpeedLimitResolver:
     self._auto = AutoSource()
     zones = load_zones()
     self._school_hours = {source: SchoolHours(zones) for source in (SpeedLimitSource.car, SpeedLimitSource.map)}
+
+    self._marked = MarkedLimit(load_speeds())
 
     self._family_mode = self.params.get_bool(family_mode.KEY)
 
@@ -177,14 +180,32 @@ class SpeedLimitResolver:
         self.limit_solutions[SpeedLimitSource.map] = next_speed_limit
         self.distance_solutions[SpeedLimitSource.map] = distance_to_speed_limit_ahead
 
-  def _drop_school_limits_out_of_hours(self, sm: messaging.SubMaster) -> None:
-    if self._family_mode or not self._school_hours[SpeedLimitSource.car].zones:
+  def _use_owner_marks(self, sm: messaging.SubMaster) -> None:
+    """What the owner saved in the map app: school hours, and the speeds of marked roads."""
+    if self._family_mode:
+      self._marked.reset()
+      return
+    if not self._school_hours[SpeedLimitSource.car].zones and not self._marked.speeds:
       return
     gps = sm[self._gps_location_service]
     fix_age = time.monotonic() - sm.logMonoTime[self._gps_location_service] * 1e-9
     # the direction of travel is only known on the move
     known = gps.hasFix and fix_age < MAX_FIX_AGE and self.v_ego > MIN_HEADING_SPEED
     position = (gps.latitude, gps.longitude, gps.bearingDeg) if known else None
+    self._drop_school_limits_out_of_hours(position)
+    self._use_marked_speed(position)
+
+  def _use_marked_speed(self, position: tuple[float, float, float] | None) -> None:
+    if time.monotonic() - self._own_fix_t > LIMIT_MAX_MAP_DATA_AGE:
+      self._marked.reset()
+      return
+    marked = self._marked.update(position, self.v_ego)
+    # a school zone's own speed, still there because it is in its hours, stays below the road's usual limit
+    if marked > 0. and not (self._school_hours[SpeedLimitSource.map].in_force and self.limit_solutions[SpeedLimitSource.map] < marked):
+      self.limit_solutions[SpeedLimitSource.map] = marked
+      self.distance_solutions[SpeedLimitSource.map] = 0.
+
+  def _drop_school_limits_out_of_hours(self, position: tuple[float, float, float] | None) -> None:
     for source, school_hours in self._school_hours.items():
       self.limit_solutions[source] = school_hours.filter(self.limit_solutions[source], position, self.v_ego, self.distance_solutions[source])
 
@@ -213,7 +234,7 @@ class SpeedLimitResolver:
     """Get limit solutions from each data source"""
     self._get_from_car_state(sm)
     self._get_from_map_data(sm)
-    self._drop_school_limits_out_of_hours(sm)
+    self._use_owner_marks(sm)
 
     source = self._get_source_solution_according_to_policy()
     speed_limit = self.limit_solutions[source] if source else 0.

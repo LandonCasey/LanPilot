@@ -10,8 +10,9 @@ from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp
 
 DESCRIPTION = tr_noop(
   "Drives with zoompilot's own features only. Turns off alpha longitudinal and what LanPilot added: Slow Without Asking, " +
-  "Ask to Pass, the parking guide, game controller steering, school zones, and turn and stop sign messages. The car's own cruise and front " +
-  "radar take over. Everything else stays as you set it, and drives are still saved. Your settings come back when you turn it off.")
+  "Ask to Pass, the parking guide, game controller steering, marked speeds, school zones, and turn and stop sign messages. " +
+  "The car's own cruise and front radar take over. " +
+  "Everything else stays as you set it, and drives are still saved. Your settings come back when you turn it off.")
 
 STATUS = {
   FamilyState.OFF: "",

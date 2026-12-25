@@ -13,6 +13,7 @@ LanPilot 2026-12-24
 * If an update goes bad: docs/how-to/get-back.md on GitHub.
 * Family Mode: turns off alpha longitudinal and LanPilot extras.
 * Turns and stop signs from the map app show while driving.
+* Speeds marked in the map app now count as speed limits.
 * School zone speeds can be ignored outside school hours.
 * Speed assist keeps an accepted limit if the sign blanks.
 * Satellite count while driving, and a notice if a drive had no GPS.

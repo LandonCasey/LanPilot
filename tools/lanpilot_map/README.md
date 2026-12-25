@@ -2,7 +2,13 @@
 
 A private web app that shows the drives your comma recorded: where you went, how fast, which turns you took and which speed limits the car and the map reported. You can mark road speeds and turns on it.
 
-**It is record only.** The comma sends finished drives to the app. The comma reads back your turns, stop signs and school zones. Turns and stop signs only show on its screen. School zones, on a comma with that update, make speed assist ignore the school speed outside the hours you enter. No mark can steer, brake or set a speed.
+The comma sends finished drives to the app, and reads back your marks:
+
+- **Turns and stop signs** only show on its screen. They never steer, brake or set a speed.
+- **Speeds** count as the posted limit on that road, in place of OpenStreetMap's. Speed Limit on the comma decides what follows: a sign, a warning, or Assist. A wrong number becomes a wrong limit, so copy it from the sign.
+- **School zones** make speed assist ignore the school speed outside the hours you enter.
+
+Speeds and school zones are read when the car starts, and Family Mode ignores them. Each needs its update on the comma.
 
 ## What you need
 
@@ -66,11 +72,11 @@ To see a drive while it is still going, also turn on **Send Routes During Drives
 
 Without that, after a drive, park within reach of an unmetered Wi-Fi network. The drive appears in the app a minute or two after the car is off.
 
-If the comma is ever lost, delete the service token in Cloudflare. That cuts off its access at once. The token can send drives and read the names, places and hours of your saved turns, stop signs and school zones, but not read drives.
+If the comma is ever lost, delete the service token in Cloudflare. That cuts off its access at once. The token can send drives and read your saved marks, but not read drives.
 
 ## What is stored, and where
 
-- **On the comma:** `/data/lanpilot/routes`, up to 300 drives or 200 MB, oldest deleted first. The app's address and token are in `/data/lanpilot/map_app.json`, and a copy of your saved turns, stop signs and school zones is in `/data/lanpilot/marks.json`.
+- **On the comma:** `/data/lanpilot/routes`, up to 300 drives or 200 MB, oldest deleted first. The app's address and token are in `/data/lanpilot/map_app.json`, and a copy of your marks is in `/data/lanpilot/marks.json`.
 - **On your Cloudflare account:** the drives and your marks, in the `lanpilot-map` database.
 - **OpenStreetMap's tile server** draws the background, so it can see which area you are looking at, but not your drives.
 

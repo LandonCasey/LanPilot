@@ -47,6 +47,39 @@ export function pathAlong(rows, from, to, max = 1500) {
   return points.filter((_, i) => i % step === 0 || i === points.length - 1);
 }
 
+// Whether a road runs that way within so many meters of a spot.
+export function covers(mark, at, hdg, meters = 30) {
+  return mark.path.some((point, i) => {
+    if (i === 0) return false;
+    const from = mark.path[i - 1];
+    const length = distance(from, point);
+    const toward = degreesApart(heading(from, point), hdg);
+    if (length < 1 || (toward > 40 && !(mark.both_ways && toward > 140))) return false;
+    const share = Math.min(1, Math.max(0, (distance(from, at) * Math.cos(rad(heading(from, at) - heading(from, point)))) / length));
+    return distance(at, [from[0] + (point[0] - from[0]) * share, from[1] + (point[1] - from[1]) * share]) < meters;
+  });
+}
+
+const ROAD_GAP = 10; // points without the name, or with a crossing road's, that don't end a road
+
+// The stretches of a drive on one named road, as { road, from, to, meters } with row numbers.
+export function roadRuns(rows) {
+  const out = [];
+  rows.forEach(({ road }, i) => {
+    if (!road) return;
+    const known = out.findLast((r) => i - r.to <= ROAD_GAP && r.road === road);
+    if (known) known.to = i;
+    else out.push({ road, from: i, to: i });
+  });
+  // a crossing road's name, seen for a moment in the middle of another
+  const real = out.filter((r) => !out.some((o) => o !== r && o.from < r.from && o.to > r.to));
+  for (const r of real) {
+    r.meters = 0;
+    for (let i = r.from + 1; i <= r.to; i++) r.meters += distance([rows[i - 1].lat, rows[i - 1].lon], [rows[i].lat, rows[i].lon]);
+  }
+  return real;
+}
+
 // Consecutive rows of one color, each run sharing its last point with the next so the line has no gaps.
 export function runs(rows, classify) {
   const out = [];

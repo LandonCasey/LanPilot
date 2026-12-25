@@ -71,6 +71,10 @@ same frame as the button events and the setpoint writer. It reuses the upstream
   limit; without a fix, a valid clock or a saved zone the limit applies as read. The car has to be on
   the zone's road, or straight before it, and heading along it: a street beside or across the zone
   keeps its own limit, also after turning off the zone's road.
+- Marked speeds: `lanpilot/marked_speeds.py` gives the speed the owner marked for the road the car is
+  on, and the resolver puts it in the map's place, over OpenStreetMap's limit. It is matched by place and
+  heading, twice in a row, so a crossing or parallel road doesn't pick it up. A school zone's lower speed
+  stays during its hours. Marks are read when plannerd starts; family mode ignores them.
 - Map limits need a fix from the comma's own GPS in the last `LIMIT_MAX_MAP_DATA_AGE` (10 s); without
   one the map can't know which road this is.
 
