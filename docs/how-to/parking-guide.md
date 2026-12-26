@@ -51,6 +51,18 @@ so it stops giving inches to the walls until it reads one again.
 In the last few feet the spot on the ground slides under the car, so go by the view from above there. The drawing
 assumes a flat driveway: where yours slopes or bends, it will look a little off.
 
+## Record the way in
+
+For the automatic parking that is being built, with the [game controller](game-controller.md) and the guide both on:
+
+1. Stop where the way in starts, before the turn. Press **A** on the controller. The screen says it is recording.
+2. Drive into the spot slowly, steering with the controller as far as it can. Foot over the brake.
+3. Stop where you want to end up and press **A** again, or shift to Park. It also ends above 10 mph and after 3 minutes.
+
+It notes the way the car went, in meters from the start, and how the wheel followed the stick. The last 10 stay on the
+comma, in `/data/lanpilot/parking_ways`. To read the last one, over SSH:
+`cd /data/openpilot && python -m openpilot.sunnypilot.lanpilot.parking.record`
+
 ## How it works
 
 `parkingd` finds the markers (AprilTags, tag36h11) in both road cameras, and works out where the car is from the saved

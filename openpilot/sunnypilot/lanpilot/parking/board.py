@@ -12,7 +12,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.lanpilot.parking.guide import Place
 
 ASK_TIMEOUT = 10.0  # s
-ASKS = ("carport", "house", "fork", "add", "remove_carport", "remove_house")
+ASKS = ("carport", "house", "fork", "add", "record", "remove_carport", "remove_house")
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,8 @@ class Status:
   marks: list[Mark] = field(default_factory=list)
   note: str = ""  # how the last request went: a key of the settings page's messages
   noted_at: float = 0.0
+  recording: str = ""  # "on", "saved" or "failed", as in record.py
+  recording_at: float = 0.0
 
 
 def status_path() -> Path:
@@ -82,13 +84,15 @@ def read_status() -> Status | None:
       z, roll, pitch = seen["tilt"]
       sightings[name] = Sighting(Place(**seen["place"]), (z, roll, pitch), seen["carried"])
     forks = {name: Place(**place) for name, place in data["forks"].items()}
-    return Status(data["t"], sightings, data["saved"], forks, [Mark(**m) for m in data["marks"]], data["note"], data["noted_at"])
+    return Status(data["t"], sightings, data["saved"], forks, [Mark(**m) for m in data["marks"]], data["note"], data["noted_at"],
+                  data["recording"], data["recording_at"])
   except (TypeError, KeyError, ValueError, AttributeError):
     return None
 
 
 def ask(what: str, now: float) -> None:
-  """what is a spot's name to save this place as it, "fork" for the stop point, "add" for more markers, or "remove_"
+  """what is a spot's name to save this place as it, "fork" for the stop point, "add" for more markers, "record" to start
+  or end recording the way in, or "remove_"
   and a spot's name to forget it."""
   _write(ask_path(), {"what": what, "t": now})
 

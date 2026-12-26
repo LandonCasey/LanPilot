@@ -23,10 +23,12 @@ from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.transformations.camera import DEVICE_CAMERAS, view_frame_from_device_frame
 from openpilot.common.transformations.orientation import rot_from_euler
+from openpilot.sunnypilot.lanpilot.hand_steer import STATE_SERVICE, State
 from openpilot.sunnypilot.lanpilot.parking.board import Mark, Sighting, Status, take_ask, write_status
 from openpilot.sunnypilot.lanpilot.parking.guide import Place
 from openpilot.sunnypilot.lanpilot.parking.motion import Driven, Motion
 from openpilot.sunnypilot.lanpilot.parking.pose import Camera, Sight, facing, find_pose, locate_marker, ray, rough_distance
+from openpilot.sunnypilot.lanpilot.parking.record import Recorder
 from openpilot.sunnypilot.lanpilot.parking.spot import NAMES, Driveway, Markers, Spot, load_driveway, save_driveway
 from openpilot.sunnypilot.lanpilot.parking.tags import find_tags
 
@@ -127,16 +129,23 @@ class Fix:
     return np.array([x, y, z, roll, pitch, yaw + step.yaw]), distance
 
 
-def follow_motion(motion: Motion) -> None:
+def follow_motion(motion: Motion, recorder: Recorder) -> None:
   """Runs beside the looks, which take too long to add up a turn between them."""
-  sm = messaging.SubMaster(["carState", "deviceMotion"], poll="deviceMotion")
+  sm = messaging.SubMaster(["carState", "deviceMotion", "carOutput", STATE_SERVICE], poll="deviceMotion")
   while True:
     sm.update()
     turning = sm["deviceMotion"].angularVelocityDevice
     if sm.updated["deviceMotion"] and turning.valid and sm.alive["carState"]:
       cs = sm["carState"]
       backing = cs.gearShifter == car.CarState.GearShifter.reverse
-      motion.drive(time.monotonic(), 0.0 if cs.standstill else -cs.vEgo if backing else cs.vEgo, turning.z)
+      now, speed = time.monotonic(), 0.0 if cs.standstill else -cs.vEgo if backing else cs.vEgo
+      motion.drive(now, speed, turning.z)
+      if recorder.on and (driven := motion.at(now)) is not None:
+        pad, place = sm[STATE_SERVICE], driven.place
+        recorder.add((now, driven.track, place.x, place.y, place.yaw, speed, cs.steeringAngleDeg, cs.steeringRateDeg,
+                      pad.torque, sm["carOutput"].actuatorsOutput.torque, cs.steeringTorqueEps, cs.steeringTorque,
+                      int(pad.state == State.steering), int(pad.drivesSpeed), pad.accel, int(cs.gasPressed), int(cs.brakePressed)),
+                     cs.gearShifter == car.CarState.GearShifter.park)
 
 
 class Eyes:
@@ -165,6 +174,7 @@ class Parking:
   def __init__(self, size: float, motion: Motion | None = None):
     self.size = size
     self.motion = motion or Motion()
+    self.recorder = Recorder()
     self.driveway = load_driveway()
     self.asked: str | None = None
     self.looks: list[list[Picture]] = []
@@ -199,7 +209,9 @@ class Parking:
     self.asked, self.looks = None, []
 
   def request(self, what: str | None, now: float) -> None:
-    if what is not None and what.startswith("remove_"):
+    if what == "record":
+      self.recorder.toggle(now)
+    elif what is not None and what.startswith("remove_"):
       self._remove(what.removeprefix("remove_"), now)
     elif what is not None:
       self.tell("looking", now)
@@ -289,11 +301,12 @@ class Parking:
     if pose is None:
       return carried
     self.fixes[name] = Fix(taken, pose, driven)
+    self.recorder.spot(taken, name, float(pose[0]), float(pose[1]), float(pose[5]))
     return pose, 0.0
 
   def status(self, t: float, sightings: dict[str, Sighting] | None = None, marks: list[Mark] | None = None) -> Status:
     return Status(t, sightings or {}, {name: len(spot.markers) for name, spot in self.driveway.spots.items()}, self.driveway.forks(),
-                  marks or [], self.note, self.noted_at)
+                  marks or [], self.note, self.noted_at, self.recorder.said, self.recorder.said_at)
 
   def _learn(self, what: str, cameras: dict[str, Camera], home: tuple[float, float] | None, now: float) -> None:
     sights = [(cameras[name], tags) for name, tags in average(self.looks) if name in cameras]
@@ -309,12 +322,13 @@ def main():
   set_core_affinity([0, 1, 2, 3])
   sm = messaging.SubMaster(SERVICES)
   parking = Parking(BIG_MARKER if Params().get_bool("ParkingBigMarkers") else SMALL_MARKER)
-  threading.Thread(target=follow_motion, args=(parking.motion,), daemon=True).start()
+  threading.Thread(target=follow_motion, args=(parking.motion, parking.recorder), daemon=True).start()
   eyes = Eyes()
   while True:
     start = time.monotonic()
     sm.update(0)
     parking.request(take_ask(start), start)
+    parking.recorder.save_ended(start)
     if parking.should_look(sm, start):
       try:
         taken, pictures = eyes.look()

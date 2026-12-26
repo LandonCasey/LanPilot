@@ -3,6 +3,8 @@
 A game controller on a cable in the comma's USB-C port, sent as testJoystick for hand_steer.py. The Jetson uses the
 same port, so Jetlink has to be off.
 
+The A button starts and ends a recording for the parking guide (parking/record.py).
+
 Over SSH, to see what a controller sends (nothing reaches the car):
   python -m openpilot.sunnypilot.lanpilot.gamepad check
 """
@@ -16,6 +18,7 @@ from pathlib import Path
 import openpilot.cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.lanpilot.parking.board import ask
 
 INPUTS = Path("/dev/input")
 LOOK_PERIOD = 1.0  # s between looks for a controller
@@ -82,6 +85,23 @@ class Trigger:
     self.pulled = travel >= (RELEASED if self.pulled else PULLED)
 
 
+class Button:
+  """Notes each press. One already down when the controller shows up isn't one: it hasn't reported."""
+
+  def __init__(self, code: int):
+    self.event = (EV_KEY, code)
+    self.reported = self._down = self._pressed = False
+
+  def report(self, value: int) -> None:
+    self.reported = True
+    self._pressed |= bool(value) and not self._down
+    self._down = bool(value)
+
+  def take(self) -> bool:
+    pressed, self._pressed = self._pressed, False
+    return pressed
+
+
 class Gamepad:
   """One open controller. Any OSError from it means that it is gone."""
 
@@ -93,6 +113,7 @@ class Gamepad:
         raise OSError(f"{path} is not a gamepad")
       self.trigger = self._find_trigger(keys, axes)
       self.steering = self._stick(axes, ABS_X)
+      self.record = Button(BTN_SOUTH)
       self.speed = self._stick(axes, GENERIC_RIGHT_Y if self._bit(keys, BTN_C) else ABS_RY)
       self.name = self._ioctl(0x06, 256).split(b"\0")[0].decode(errors="replace")
     except OSError:
@@ -131,8 +152,8 @@ class Gamepad:
         control.report(self._axis(code)[0] if kind == EV_ABS else self._bit(keys, code))
 
   @property
-  def controls(self) -> tuple[Stick | Trigger, ...]:
-    return (self.steering, self.speed, self.trigger)
+  def controls(self) -> tuple[Stick | Trigger | Button, ...]:
+    return (self.steering, self.speed, self.trigger, self.record)
 
   def handle(self, data: bytes) -> bool:
     """False if the kernel dropped events."""
@@ -210,7 +231,8 @@ def check() -> None:
     if pad is None:
       print("no controller found")
     else:
-      print(f"{pad.name}: steer {pad.steering.position:+.2f}, speed {pad.speed.position:+.2f}, left trigger {'pulled' if pad.held else 'released'}")
+      record = ", A" if pad.record.take() else ""
+      print(f"{pad.name}: steer {pad.steering.position:+.2f}, speed {pad.speed.position:+.2f}, left trigger {'pulled' if pad.held else 'released'}{record}")
     time.sleep(0.25)
 
 
@@ -219,7 +241,10 @@ def main() -> None:
   reader = Reader()
   rk = Ratekeeper(100, print_delay_threshold=None)
   while True:
-    pm.send("testJoystick", make_message(reader.update()))
+    pad = reader.update()
+    pm.send("testJoystick", make_message(pad))
+    if pad is not None and pad.record.take():
+      ask("record", time.monotonic())
     rk.keep_time()
 
 
