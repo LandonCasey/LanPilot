@@ -16,7 +16,7 @@ NAMES = ("carport", "house")  # straight on at the fork, and beside the house
 HOME_RADIUS = 200.0  # m
 MAX_REACH = 100.0  # m; no marker can be read from farther
 
-Markers = dict[int, np.ndarray]  # number -> corners (4, 3) or center (1, 3), as in pose.py
+Markers = dict[int, np.ndarray]  # number -> corners (4, 3) or middle line (2, 3), as in pose.py
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ def spot_path() -> Path:
 def _read_markers(data) -> Markers:
   markers = {int(code): np.array(corners, dtype=float) for code, corners in data.items()}
   for code, corners in markers.items():
-    if code not in range(len(CODES)) or corners.shape not in ((4, 3), (1, 3)) or not (np.abs(corners) < MAX_REACH).all():
+    if code not in range(len(CODES)) or corners.shape not in ((4, 3), (2, 3), (1, 3)) or not (np.abs(corners) < MAX_REACH).all():
       raise ValueError("not a marker")
   return markers
 
@@ -73,14 +73,22 @@ def _read_spot(data) -> Spot:
   return Spot(near, _read_markers(data["far"]), fork)
 
 
-def load_driveway() -> Driveway:
-  """What was saved, or an empty one."""
+def _whole_line(spot: Spot, size: float) -> Spot:
+  """For a short time only the center of a marker was saved, where now its middle line is."""
+  def line(m: Markers) -> Markers:
+    return {code: corners + np.array([(0, 0, -size / 2), (0, 0, size / 2)]) if len(corners) == 1 else corners for code, corners in m.items()}
+
+  return replace(spot, near=line(spot.near), far=line(spot.far))
+
+
+def load_driveway(size: float = 0.0) -> Driveway:
+  """What was saved, or an empty one. size is the markers' own."""
   try:
     data = json.loads(spot_path().read_text())
     home = data["home"]
     if home is not None:
       home = float(home[0]), float(home[1])
-    return Driveway({name: _read_spot(data["spots"][name]) for name in NAMES if name in data["spots"]}, home)
+    return Driveway({name: _whole_line(_read_spot(data["spots"][name]), size) for name in NAMES if name in data["spots"]}, home)
   except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
     return Driveway()
 
