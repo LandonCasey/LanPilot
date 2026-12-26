@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from opendbc.car.structs import car
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.transformations.orientation import rot_from_euler
@@ -161,10 +162,10 @@ class TestGround:
 
 
 class FakeMaster(dict):
-  def __init__(self, speed=0.0, home=None):
+  def __init__(self, speed=0.0, home=None, gear=car.CarState.GearShifter.drive):
     gps = SimpleNamespace(latitude=home[0], longitude=home[1], hasFix=True) if home else SimpleNamespace(hasFix=False)
     super().__init__(
-      carState=SimpleNamespace(vEgo=speed, standstill=speed == 0),
+      carState=SimpleNamespace(vEgo=speed, standstill=speed == 0, gearShifter=gear),
       extrinsicsCalibration=SimpleNamespace(calStatus=log.ExtrinsicsCalibration.Status.calibrated, rpyCalib=RPY.tolist(),
                                             wideFromDeviceEuler=WIDE.tolist()),
       deviceState=SimpleNamespace(deviceType="tizi"), narrowRoadCameraState=SimpleNamespace(sensor="ox03c10"), gpsLocationSP=gps)
@@ -211,7 +212,8 @@ class TestDriveway:
 
   def test_status_round_trip(self, files):
     place = Place(1.0, 2.0, 3.0)
-    status = board.Status(5.0, {"house": board.Sighting(place, (0.1, 0.2, 0.3))}, {"house": 3}, {"house": place}, "saved", 4.0)
+    status = board.Status(5.0, {"house": board.Sighting(place, (0.1, 0.2, 0.3))}, {"house": 3}, {"house": place},
+                          [board.Mark(3, [[1.0, 2.0, 3.0]] * 4, True, False)], "saved", 4.0)
     board.write_status(status)
     assert board.read_status() == status
     for broken in ({"sightings": 3}, {}, {"sightings": {"house": {"place": 1, "tilt": [1]}}}):
@@ -319,6 +321,35 @@ class TestParking:
     assert status.forks
     assert not self.save(parking=parking)[1].forks
 
+  def test_a_spot_saved_by_mistake_can_be_removed(self, files):
+    parking, _ = self.save("carport")
+    self.save("house", parking=parking)
+    board.ask("remove_carport", 100.0)
+    parking.request(board.take_ask(100.5), 100.5)
+    status = parking.status(101.0)
+    assert (status.note, status.saved) == ("removed", {"house": 3})
+    assert load_driveway().spots.keys() == {"house"}
+    assert "house" in Parking(SIZE).update(FakeMaster(), 102.0, look(pose_at(-3, 0, 0)), 102.0).sightings
+
+  def test_the_screen_is_told_where_the_markers_are(self, files):
+    parking = Parking(SIZE)
+    pose = pose_at(-3, 0.2, 2)
+    around = {code: (corners - pose[:3]) @ rot_from_euler(pose[3:]) for code, corners in KNOWN.items()}
+
+    def marks():
+      return {m.number: m for m in parking.update(FakeMaster(), 100.0, look(pose, markers={0: MARKERS[0], 1: MARKERS[1]}), 100.0).marks}
+
+    new = marks()  # nothing is saved yet
+    assert {n: (m.seen, m.saved) for n, m in new.items()} == {0: (True, False), 1: (True, False)}
+    parking.driveway = CARPORT
+    saved = marks()
+    assert {n: (m.seen, m.saved) for n, m in saved.items()} == {0: (True, True), 1: (True, True), 2: (False, True)}
+    assert np.array(saved[2].corners) == pytest.approx(around[2], abs=0.1)
+    for n in (0, 1):  # in the right direction, at about the right distance
+      corners = np.array(saved[n].corners)
+      assert corners[:, 1:] / corners[:, :1] == pytest.approx(around[n][:, 1:] / around[n][:, :1], abs=0.002)
+      assert corners[:, 0] == pytest.approx(around[n][:, 0], rel=0.1)
+
   def test_why_it_could_not_save(self, files):
     assert self.save(markers={})[1].note == "no_markers"
     assert self.save("add")[1].note == "no_spot"
@@ -333,6 +364,8 @@ class TestParking:
     home, away = (10.0, 20.0), (10.1, 20.0)
     parking = Parking(SIZE)
     assert not parking.should_look(FakeMaster(1.0), 100.0)  # nothing saved
+    assert not parking.should_look(FakeMaster(), 100.0)
+    assert parking.should_look(FakeMaster(gear=car.CarState.GearShifter.park), 100.0)  # to try new markers
     save_driveway(replace(CARPORT, home=home))
     parking = Parking(SIZE)
     assert parking.should_look(FakeMaster(1.0, home), 100.0)

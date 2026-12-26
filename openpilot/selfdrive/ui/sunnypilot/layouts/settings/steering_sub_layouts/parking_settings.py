@@ -8,9 +8,11 @@ import raylib_nb as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.lanpilot.parking.board import ask, read_status
+from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.sunnypilot.widgets.list_view import LineSeparatorSP, ListItemSP, button_item_sp, option_item_sp, toggle_item_sp
-from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets import DialogResult, Widget
+from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.network import NavButton
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
@@ -22,6 +24,7 @@ NOTES = {  # one line each
   "looking": tr_noop("Looking for markers. Keep the car still."),
   "saved": tr_noop("Saved."),
   "saved_fork": tr_noop("Stop point saved."),
+  "removed": tr_noop("Removed."),
   "no_markers": tr_noop("No markers found."),
   "nothing_new": tr_noop("No new markers in view."),
   "no_spot": tr_noop("Save a spot first."),
@@ -70,6 +73,16 @@ class ParkingSettingsLayout(Widget):
                   "Save it after both spots, and again after saving a spot again.")),
       ("add", lambda: tr("Add More Markers"), lambda: tr("ADD"),
        lambda: tr("For markers you can't see from a spot. Stop where a saved marker and the new one are both in view.")))]
+    for name, title in (("carport", lambda: tr("Remove Carport Spot")), ("house", lambda: tr("Remove Spot by the House"))):
+      item = button_item_sp(
+        title=title,
+        button_text=lambda: tr("REMOVE"),
+        description=lambda: tr("Forgets this spot and its stop point. Your other spot stays."),
+        callback=lambda name=name, title=title: self._confirm_removal(name, title()),
+        enabled=lambda: self._running,
+      )
+      item.set_visible(lambda name=name: self._running and name in self._saved)
+      buttons.append(item)
     self._side = toggle_item_sp(
       param="ParkingHouseOnRight",
       title=lambda: tr("House Is to the Right"),
@@ -107,9 +120,18 @@ class ParkingSettingsLayout(Widget):
   def _summary(self) -> str:
     if not self._running:
       return tr("Turn on the guide and the car to save spots.")
-    known = [tr("Carport") if "carport" in self._saved else "", tr("By the house") if "house" in self._saved else "",
-             tr("Stop point") if self._has_fork else ""]
-    return tr("Saved: {}").format(", ".join(k for k in known if k) or tr("nothing yet"))
+    names = {"carport": tr("Carport"), "house": tr("By the house")}
+    known = [tr("{} (markers: {})").format(names[name], count) for name, count in self._saved.items() if name in names]
+    if self._has_fork:
+      known.append(tr("Stop point"))
+    return tr("Saved: {}").format(", ".join(known) or tr("nothing yet"))
+
+  def _confirm_removal(self, name: str, title: str) -> None:
+    def done(result: DialogResult) -> None:
+      if result == DialogResult.CONFIRM:
+        self._ask(f"remove_{name}")
+
+    gui_app.push_widget(ConfirmDialog(title + "?", tr("Remove"), callback=done))
 
   def _ask(self, what: str) -> None:
     ask(what, time.monotonic())
