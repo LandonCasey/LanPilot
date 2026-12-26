@@ -15,6 +15,7 @@
 <header>
   <img src="icon.png" alt="" width="32" height="32">
   <h1>LanPilot map</h1>
+  <span id="comma-seen"></span>
 </header>
 
 <main>
@@ -73,6 +74,7 @@
       <button id="add-stop" type="button" class="primary">Mark a stop sign</button>
       <button id="add-school" type="button" class="primary">Mark a school zone</button>
     </div>
+    <p id="comma-marks" role="status"></p>
     <p class="quiet">The comma shows your turns and stop signs as you come up to them, a few minutes after you save them. Turn a mark off to hide it. The car doesn't stop or steer for them. It slows for a turn only with Slow for My Turns on, the way you drove it before. Tap Tune on a turn to see your speeds there, and to change how the car takes it.</p>
     <p class="quiet">Speeds count as the posted limit on that road, for whatever Speed Limit is set to on the comma. This needs the marked speeds update on the comma, and new ones count the next time the car starts. Family Mode ignores them.</p>
     <p class="quiet">School zones tell speed assist to ignore the school speed outside the hours you enter. This needs the school zone update on the comma.</p>

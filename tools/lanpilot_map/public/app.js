@@ -46,7 +46,30 @@ async function api(path, method = "GET", body) {
     throw new Error("Your sign-in has expired. Reload the page to sign in again.");
   }
   if (!response.ok) throw new Error("That didn't work. Try again in a moment.");
+  if (path.startsWith("marks") && method !== "GET") showComma(); // it now waits for the comma
   return response.json();
+}
+
+function ago(ms) {
+  const minutes = Math.floor((Date.now() - ms) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  return minutes < 24 * 60 ? `${Math.floor(minutes / 60)} hr ago` : when(ms);
+}
+
+// When the comma last checked in, and whether it has the latest marks.
+async function showComma() {
+  let times;
+  try {
+    times = await api("device");
+  } catch {
+    return; // the last answer stays; the next one may work
+  }
+  const { seen_ms, marks_ms, changed_ms } = times;
+  $("comma-seen").textContent = seen_ms ? `Comma checked\n${ago(seen_ms)}` : "";
+  $("comma-marks").textContent = marks_ms && marks_ms >= (changed_ms ?? 0) ? `The comma has your latest changes. Last download: ${ago(marks_ms)}.`
+    : changed_ms ? "The comma hasn't downloaded your latest changes yet. It checks about every 5 minutes while it's on and online."
+      : "The comma hasn't downloaded your marks since this line was added.";
 }
 
 let toastTimer;
@@ -863,6 +886,10 @@ on("faster", () => nudge($("mark-speed"), form.kind === "turn" ? 1 : 5));
 on("side-left", () => { form.dir = "left"; showSide(); showTuner(form, passesOf); });
 on("side-right", () => { form.dir = "right"; showSide(); showTuner(form, passesOf); });
 on("mark-cancel", () => $("mark-dialog").close());
+
+showComma();
+setInterval(() => { if (!document.hidden) showComma(); }, 30_000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) showComma(); });
 
 new ResizeObserver(() => map.invalidateSize()).observe($("map"));
 run(async () => {

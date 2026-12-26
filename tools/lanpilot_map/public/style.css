@@ -34,7 +34,11 @@ header {
   color: #fff;
 }
 header img { border-radius: 7px; }
-h1 { flex: 1; font-size: 19px; }
+h1 { flex: 1; font-size: 19px; white-space: nowrap; }
+#comma-seen { flex: none; font-size: 14px; line-height: 1.2; text-align: end; white-space: pre; }
+#marks > .actions > button { flex: 1 1 40%; }
+#comma-marks { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--raised); }
+#comma-marks:empty { display: none; }
 h2 { font-size: 20px; }
 h3 { font-size: 17px; }
 #drive-detail h3 { margin-top: 12px; }

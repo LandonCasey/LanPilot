@@ -29,6 +29,24 @@ async function readJson(request) {
   }
 }
 
+// When the comma last asked for anything, when it last took the marks, and when the owner last changed one.
+async function note(db, ...columns) {
+  try {
+    await db.prepare(`UPDATE comma SET ${columns.map((name) => `${name} = ?1`).join(", ")}`).bind(Date.now()).run();
+  } catch (e) { // only the "last checked" line needs it
+    console.error("could not note the time", e);
+  }
+}
+
+async function commaTimes(db) {
+  try {
+    return json(await db.prepare("SELECT seen_ms, marks_ms, changed_ms FROM comma").first());
+  } catch (e) {
+    console.error("no times", e);
+    return json({ seen_ms: null, marks_ms: null, changed_ms: null });
+  }
+}
+
 async function driveRoutes(request, db, who, [id, part]) {
   const { method } = request;
   if (id === undefined) {
@@ -87,6 +105,7 @@ async function saveStretches(db, { marks: sent, replaces = [] }) {
 async function markRoutes(request, db, who, [id]) {
   // the comma shows the turns and stop signs, and its speed assist uses the speeds and school hours, so it may read the marks that are on, and nothing else here
   if (who === "device" && id === undefined && request.method === "GET") {
+    await note(db, "marks_ms"); // before reading them, so a change made meanwhile counts as not taken yet
     const { results } = await db.prepare("SELECT mark FROM marks WHERE enabled = 1 ORDER BY created_ms DESC").all();
     return json(results.map(({ mark }) => ({ enabled: true, ...JSON.parse(mark) })));
   }
@@ -145,9 +164,14 @@ async function route(request, env) {
   if (who === "owner" && request.method !== "GET" && request.headers.get("Origin") !== url.origin) return fail(403, "Not allowed");
   if (rest.length > 2) return fail(404, "Not found");
 
-  if (resource === "device" && request.method === "GET") return json({ ok: true });
+  if (who === "device") await note(env.DB, "seen_ms");
+  if (resource === "device" && request.method === "GET") return who === "device" ? json({ ok: true }) : commaTimes(env.DB);
   if (resource === "drives") return driveRoutes(request, env.DB, who, rest);
-  if (resource === "marks" && rest.length < 2) return markRoutes(request, env.DB, who, rest);
+  if (resource === "marks" && rest.length < 2) {
+    const answer = await markRoutes(request, env.DB, who, rest);
+    if (request.method !== "GET" && answer.ok) await note(env.DB, "changed_ms");
+    return answer;
+  }
   return fail(404, "Not found");
 }
 

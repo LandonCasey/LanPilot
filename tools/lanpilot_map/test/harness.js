@@ -1,5 +1,5 @@
 // Runs the real Worker in Cloudflare's local runtime, with a stand-in for Access's signing keys.
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
@@ -46,7 +46,9 @@ export async function start(bindings = { TEAM_DOMAIN: TEAM, POLICY_AUD: AUD }) {
     },
   }));
   const db = await mf.getD1Database("DB");
-  const sql = await readFile(new URL("migrations/0001_init.sql", root), "utf8");
-  for (const statement of sql.split(";").map((s) => s.trim()).filter(Boolean)) await db.prepare(statement).run();
+  for (const name of (await readdir(new URL("migrations/", root))).sort()) {
+    const sql = await readFile(new URL(`migrations/${name}`, root), "utf8");
+    for (const statement of sql.split(";").map((s) => s.trim()).filter(Boolean)) await db.prepare(statement).run();
+  }
   return mf;
 }

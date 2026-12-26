@@ -10,9 +10,9 @@ import raylib_nb as rl
 from dataclasses import dataclass
 from openpilot.cereal import log
 from openpilot.selfdrive.ui.ui_state import ui_state, ChestnutState
-from openpilot.sunnypilot.lanpilot.link_status import read_status
+from openpilot.sunnypilot.lanpilot.link_status import last_contact, read_status
 from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.lib.multilang import tr_noop
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 
 
 METRIC_HEIGHT = 126
@@ -45,6 +45,8 @@ class Colors:
 
 LANLINK_COLORS = {
   tr_noop("ONLINE"): Colors.GOOD,
+  tr_noop("SENDING"): Colors.PROGRESS,
+  "DOWNLOADING": Colors.PROGRESS,
   tr_noop("OFFLINE"): Colors.WARNING,
   tr_noop("NO KEY"): Colors.WARNING,
   tr_noop("ERROR"): Colors.DANGER,
@@ -75,7 +77,13 @@ class SidebarSP:
   def _update_lanlink_status(self, device_state):
     status = read_status(ui_state.params.get_bool("RouteRecorder"), ui_state.params.get_bool("RouteLive"), ui_state.started,
                          device_state.networkType != log.DeviceState.NetworkType.none)
-    self._lanlink_status.update(tr_noop("LANLINK"), status, LANLINK_COLORS[status])
+    color = LANLINK_COLORS[status]
+    if status == "ONLINE":  # say when it last checked
+      minutes = int((last_contact() or 0.) // 60)
+      status = tr("{} MIN AGO").format(minutes) if minutes else tr_noop("JUST NOW")
+    elif status == "DOWNLOADING":  # that word is wider than the box
+      status = tr_noop("LOADING")
+    self._lanlink_status.update(tr_noop("LANLINK"), status, color)
 
   def _get_home_icon(self, default_img: rl.Texture) -> tuple[rl.Texture, rl.Vector2, float]:
     default_pos = rl.Vector2(HOME_BTN.x, HOME_BTN.y)

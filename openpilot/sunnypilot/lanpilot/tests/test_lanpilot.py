@@ -259,6 +259,7 @@ class TestLink:
   @pytest.fixture(autouse=True)
   def paths(self, monkeypatch, tmp_path):
     monkeypatch.setattr(link_status, "status_path", lambda: tmp_path / "status.json")
+    monkeypatch.setattr(link_status, "BUSY_MIN", 0.)
     monkeypatch.setattr(link_status, "lanpilot_root", lambda: tmp_path)
     monkeypatch.setattr(marks, "lanpilot_root", lambda: tmp_path)
     (tmp_path / "map_app.json").touch()
@@ -301,6 +302,41 @@ class TestLink:
     assert self.status() == "ERROR"
     link.run(MapApp(CONFIG, FakeSession(200, 500)), lambda: 0)  # marks it can't have are no error
     assert self.status() == "ONLINE"
+
+  def test_it_tells_when_and_what_it_downloaded(self, monkeypatch):
+    now = [1000.]
+    monkeypatch.setattr(link_status, "BUSY_MIN", 4.)
+    monkeypatch.setattr(link_status.time, "monotonic", lambda: now[0])
+    assert link_status.last_contact() is None and link_status.last_download() is None
+    seen = []
+    app = MapApp(CONFIG, FakeSession(200, 200, 302))
+    ask = app.request
+    app.request = lambda *args: (seen.append(self.status()), ask(*args))[1]
+    link = link_status.Link()
+    link.run(app, lambda: 0)
+    assert seen == ["OFFLINE", "DOWNLOADING"] and self.status() == "DOWNLOADING"  # still there to be read
+    now[0] += 130
+    assert self.status() == "ONLINE"
+    assert link_status.last_contact() == 130 and link_status.last_download() == (0, 130)
+    now[0] += 300
+    with pytest.raises(SyncError):
+      link.run(app, lambda: 0)
+    assert self.status() == "ERROR" and link_status.last_contact() == 430
+
+  def test_a_stuck_request_does_not_show_forever(self, monkeypatch):
+    now = [1000.]
+    monkeypatch.setattr(link_status.time, "monotonic", lambda: now[0])
+    link_status.write_status(True)
+    activity = link_status.activity("SENDING")
+    activity.__enter__()
+    assert self.status() == "SENDING"
+    now[0] += link_status.BUSY_MAX
+    assert self.status() == "ONLINE"
+
+  @pytest.mark.parametrize("text", ["", "[]", "{}", '{"t": "x", "busy": 5, "marks": null}'])
+  def test_a_bad_file_is_no_contact(self, text):
+    link_status.status_path().write_text(text)
+    assert self.status() == "OFFLINE" and link_status.last_contact() is None and link_status.last_download() is None
 
   def test_a_file_closed_while_read_is_not_the_apps_fault(self):
     def closed():

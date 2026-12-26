@@ -22,7 +22,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.lanpilot.drive_log import COLUMNS, drive_length, drives, finish_drives, lanpilot_root, prune_drives, \
   read_drive, routes_dir, sent_marker, take_missing_gps
-from openpilot.sunnypilot.lanpilot.link_status import Link
+from openpilot.sunnypilot.lanpilot.link_status import Link, activity, note_marks
 from openpilot.sunnypilot.lanpilot.marks import MAX_BYTES, save_marks
 from openpilot.sunnypilot.lanpilot.turn_slow import Learner
 from openpilot.sunnypilot.lanpilot.turns import find_turns
@@ -113,16 +113,20 @@ class MapApp:
   def fetch_marks(self) -> None:
     """Refresh the comma's copy of the saved turns. It keeps the old one if this fails."""
     try:
-      response = self.request("GET", "/api/marks")
-      if response.status_code != 200 or len(response.content) > MAX_BYTES:
-        raise SyncError(f"no marks from the app: HTTP {response.status_code}")
-      save_marks(response.json())
+      with activity("DOWNLOADING"):
+        response = self.request("GET", "/api/marks")
+        if response.status_code != 200 or len(response.content) > MAX_BYTES:
+          raise SyncError(f"no marks from the app: HTTP {response.status_code}")
+        answer = response.json()
+        save_marks(answer)
+      note_marks(len(answer))
     except (SyncError, ValueError, OSError) as e:
       cloudlog.warning(f"map app: {e}")
 
   def send(self, upload: dict) -> bool:
     """True once stored, False if the app will never take this drive; raises if it is worth trying again."""
-    status = self.request("PUT", f"/api/drives/{upload['id']}", upload).status_code
+    with activity("SENDING"):
+      status = self.request("PUT", f"/api/drives/{upload['id']}", upload).status_code
     if status in (200, 201):
       return True
     if status in (400, 413):

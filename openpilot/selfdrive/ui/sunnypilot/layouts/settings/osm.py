@@ -16,6 +16,7 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.layouts.settings.software import time_ago
 from openpilot.common.hardware.hw import Paths
+from openpilot.sunnypilot.lanpilot.link_status import last_contact, last_download
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import DialogResult, Widget
@@ -29,6 +30,23 @@ from openpilot.system.ui.sunnypilot.widgets.tree_dialog import TreeFolder, TreeN
 from openpilot.system.ui.sunnypilot.widgets.progress_bar import progress_item
 
 MAP_PATH = Path(Paths.mapd_root()) / "offline"
+
+
+def ago(seconds: float) -> str:
+  minutes = int(seconds // 60)
+  if minutes < 1:
+    return tr("just now")
+  return tr("{} min ago").format(minutes) if minutes < 60 else tr("{} hr ago").format(minutes // 60)
+
+
+def lanlink_text() -> str:
+  age = last_contact()
+  return tr("not since startup") if age is None else ago(age)
+
+
+def marks_text() -> str:
+  download = last_download()
+  return tr("not since startup") if download is None else tr("{} marks, {}").format(download[0], ago(download[1]))
 
 
 class OSMLayout(Widget):
@@ -61,6 +79,9 @@ class OSMLayout(Widget):
                                          + "Needs Record Routes. When off, drives are sent once parked, and only over unmetered Wi-Fi."),
                                       param="RouteLive")
 
+    self._lanlink = text_item(tr("LanLink Last Checked"), lanlink_text)
+    self._lanlink_marks = text_item(tr("Last Download From Map App"), marks_text)
+
     self._usb_gps = toggle_item_sp(tr("Jetson GPS Receiver"),
                                    tr("Uses a GPS receiver plugged into the Jetson for the map, turn names and recorded drives, and falls back "
                                       + "to this device's own GPS. It never sets your speed. Needs the Jetson and this device on the same Wi-Fi. "
@@ -70,7 +91,7 @@ class OSMLayout(Widget):
                                             tr("How far the receiver sits behind this device. Applies the next time the car starts."),
                                             label_callback=lambda feet: tr("{} ft").format(feet), inline=True)
 
-    self.items = [self._route_recorder, self._route_live, self._usb_gps, self._usb_gps_distance,
+    self.items = [self._route_recorder, self._route_live, self._lanlink, self._lanlink_marks, self._usb_gps, self._usb_gps_distance,
                   self._mapd_version, self._delete_maps_btn, self._progress, self._update_btn, self._country_btn, self._state_btn]
 
   def _show_confirm(self, msg, confirm_text, func):
