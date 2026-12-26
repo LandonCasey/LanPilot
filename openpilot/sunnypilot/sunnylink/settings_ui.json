@@ -693,6 +693,195 @@
                   "value": 0
                 }
               ]
+            },
+            {
+              "key": "PassPrompt",
+              "widget": "toggle",
+              "title": "Ask to Pass",
+              "description": "Asks if you want to pass after 20 seconds behind a slower car, on roads with a limit of 60 mph or more. Signal left to start the lane change.",
+              "details": "It can't tell a passing lane from an oncoming one, or see cars coming up from behind, so always look first.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_bsm",
+                  "equals": true
+                },
+                {
+                  "type": "param",
+                  "key": "FamilyMode",
+                  "equals": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "parking_guide",
+          "title": "Parking Guide (Experimental)",
+          "description": "Shows on the comma how to pull into your own spot. Spots are saved on the comma, parked in them.",
+          "items": [
+            {
+              "key": "ParkingGuide",
+              "widget": "toggle",
+              "title": "Parking Guide",
+              "description": "Uses printed markers you put up at your spot. You do all of the steering, gas and braking.",
+              "details": "It can't see people, pets, cars or anything else in the way, so watch the driveway.",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "FamilyMode",
+                  "equals": false
+                }
+              ]
+            }
+          ],
+          "sub_panels": [
+            {
+              "id": "parking_guide_settings",
+              "label": "Parking Guide Settings",
+              "trigger_key": "ParkingGuide",
+              "trigger_condition": {
+                "type": "param",
+                "key": "ParkingGuide",
+                "equals": true
+              },
+              "items": [
+                {
+                  "key": "ParkingHouseOnRight",
+                  "widget": "toggle",
+                  "title": "House Is to the Right",
+                  "description": "Which turn signal picks the spot by the house at the stop point. The other one picks the carport."
+                },
+                {
+                  "key": "ParkingBigMarkers",
+                  "widget": "toggle",
+                  "title": "Large Markers",
+                  "description": "On for black squares 13 inches wide, off for 6.5 inches. Restart the car after changing this, then save the spots again."
+                },
+                {
+                  "key": "ParkingGapLeft",
+                  "widget": "option",
+                  "title": "Carport: Room on the Left",
+                  "description": "From the side of the parked car, not its mirror, to the wall or barrier. 0 if there isn't one.",
+                  "min": 0,
+                  "max": 96,
+                  "step": 1,
+                  "unit": "in"
+                },
+                {
+                  "key": "ParkingGapRight",
+                  "widget": "option",
+                  "title": "Carport: Room on the Right",
+                  "description": "From the side of the parked car, not its mirror, to the wall or barrier. 0 if there isn't one.",
+                  "min": 0,
+                  "max": 96,
+                  "step": 1,
+                  "unit": "in"
+                },
+                {
+                  "key": "ParkingGapFront",
+                  "widget": "option",
+                  "title": "Carport: Room in Front",
+                  "description": "From the front bumper to the wall or barrier. 0 if there isn't one.",
+                  "min": 0,
+                  "max": 96,
+                  "step": 1,
+                  "unit": "in"
+                },
+                {
+                  "key": "ParkingHouseGapLeft",
+                  "widget": "option",
+                  "title": "By the House: Room on the Left",
+                  "description": "From the side of the parked car, not its mirror, to the wall or barrier. 0 if there isn't one.",
+                  "min": 0,
+                  "max": 96,
+                  "step": 1,
+                  "unit": "in"
+                },
+                {
+                  "key": "ParkingHouseGapRight",
+                  "widget": "option",
+                  "title": "By the House: Room on the Right",
+                  "description": "From the side of the parked car, not its mirror, to the wall or barrier. 0 if there isn't one.",
+                  "min": 0,
+                  "max": 96,
+                  "step": 1,
+                  "unit": "in"
+                },
+                {
+                  "key": "ParkingHouseGapFront",
+                  "widget": "option",
+                  "title": "By the House: Room in Front",
+                  "description": "From the front bumper to the wall or barrier. 0 if there isn't one.",
+                  "min": 0,
+                  "max": 96,
+                  "step": 1,
+                  "unit": "in"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "game_controller",
+          "title": "Game Controller Steering (Experimental)",
+          "description": "Steer with a controller plugged into the comma, from the driver's seat, at low speed",
+          "items": [
+            {
+              "key": "GameController",
+              "widget": "toggle",
+              "title": "Game Controller Steering",
+              "description": "Keep the left trigger pulled and use the left stick. You work the pedals, or with alpha longitudinal the right stick goes and stops. Needs Steer Without Cruise on and Jetlink off.",
+              "enablement": [
+                {
+                  "type": "not_engaged"
+                },
+                {
+                  "type": "param",
+                  "key": "FamilyMode",
+                  "equals": false
+                }
+              ],
+              "sub_items": [
+                {
+                  "key": "GameControllerSpeed",
+                  "widget": "option",
+                  "title": "Controller Top Speed",
+                  "description": "Controller steering ends a little above it, also when you work the pedals. Faster takes much longer to stop, so go up one step at a time.",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "2.5 mph"
+                    },
+                    {
+                      "value": 1,
+                      "label": "5 mph"
+                    },
+                    {
+                      "value": 2,
+                      "label": "7.5 mph"
+                    },
+                    {
+                      "value": 3,
+                      "label": "10 mph"
+                    },
+                    {
+                      "value": 4,
+                      "label": "15 mph"
+                    }
+                  ],
+                  "enablement": [
+                    {
+                      "type": "not_engaged"
+                    },
+                    {
+                      "type": "param",
+                      "key": "GameController",
+                      "equals": true
+                    }
+                  ]
+                }
+              ]
             }
           ]
         }
@@ -1059,6 +1248,13 @@
                       "type": "param",
                       "key": "SpeedLimitMode",
                       "equals": 3
+                    }
+                  ],
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FamilyMode",
+                      "equals": false
                     }
                   ]
                 },
@@ -1963,6 +2159,20 @@
           ]
         },
         {
+          "id": "family_mode",
+          "title": "Family Mode",
+          "description": "",
+          "items": [
+            {
+              "key": "FamilyMode",
+              "widget": "toggle",
+              "blocked": true,
+              "title": "Family Mode",
+              "description": "Holds off alpha longitudinal and LanPilot's experimental features. Can only be switched on the comma, by whoever is in the car."
+            }
+          ]
+        },
+        {
           "id": "recording",
           "title": "Recording",
           "description": "Camera and audio recording during drives",
@@ -1980,6 +2190,55 @@
               "needs_onroad_cycle": true,
               "title": "Record and Upload Microphone Audio",
               "description": "Record and store microphone audio while driving. The audio will be included in the dashcam video in comma connect."
+            }
+          ]
+        },
+        {
+          "id": "lanpilot_routes",
+          "title": "Routes and GPS",
+          "description": "For the LanPilot map app",
+          "items": [
+            {
+              "key": "RouteRecorder",
+              "widget": "toggle",
+              "title": "Record Routes",
+              "description": "Saves where you drive, your speed, turns and the speed limits seen. It only records and never changes how the car drives. Drives stay on the comma unless you connect the app."
+            },
+            {
+              "key": "RouteLive",
+              "widget": "toggle",
+              "title": "Send Routes During Drives",
+              "description": "Sends the drive so far about once a minute, over Wi-Fi, a phone hotspot or mobile data. When off, drives are sent once parked, and only over unmetered Wi-Fi.",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "RouteRecorder",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "UsbGps",
+              "widget": "toggle",
+              "title": "Jetson GPS Receiver",
+              "description": "Uses a GPS receiver plugged into the Jetson, and falls back to the comma's own. Needs both on the same Wi-Fi. Applies the next time the car starts."
+            },
+            {
+              "key": "UsbGpsDistance",
+              "widget": "option",
+              "title": "GPS Receiver Distance",
+              "description": "How far the receiver sits behind the comma. Applies the next time the car starts.",
+              "min": 0,
+              "max": 15,
+              "step": 1,
+              "unit": "ft",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "UsbGps",
+                  "equals": true
+                }
+              ]
             }
           ]
         }

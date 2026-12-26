@@ -32,6 +32,17 @@ sections:
     widget: toggle
     title: Use Metric System
     description: Display speed in km/h instead of mph.
+# LanPilot
+- id: family_mode
+  title: Family Mode
+  description: ''
+  items:
+  - key: FamilyMode
+    widget: toggle
+    title: Family Mode
+    description: Holds off alpha longitudinal and LanPilot's experimental features. Can only be switched on the comma, by
+      whoever is in the car.
+    blocked: true
 - id: recording
   title: Recording
   description: Camera and audio recording during drives
@@ -47,3 +58,39 @@ sections:
     title: Record and Upload Microphone Audio
     description: Record and store microphone audio while driving. The audio will be included in the dashcam video in comma
       connect.
+# LanPilot
+- id: lanpilot_routes
+  title: Routes and GPS
+  description: For the LanPilot map app
+  items:
+  - key: RouteRecorder
+    widget: toggle
+    title: Record Routes
+    description: Saves where you drive, your speed, turns and the speed limits seen. It only records and never changes how
+      the car drives. Drives stay on the comma unless you connect the app.
+  - key: RouteLive
+    widget: toggle
+    title: Send Routes During Drives
+    description: Sends the drive so far about once a minute, over Wi-Fi, a phone hotspot or mobile data. When off, drives
+      are sent once parked, and only over unmetered Wi-Fi.
+    enablement:
+    - type: param
+      key: RouteRecorder
+      equals: true
+  - key: UsbGps
+    widget: toggle
+    title: Jetson GPS Receiver
+    description: Uses a GPS receiver plugged into the Jetson, and falls back to the comma's own. Needs both on the same
+      Wi-Fi. Applies the next time the car starts.
+  - key: UsbGpsDistance
+    widget: option
+    title: GPS Receiver Distance
+    description: How far the receiver sits behind the comma. Applies the next time the car starts.
+    min: 0
+    max: 15
+    step: 1
+    unit: ft
+    enablement:
+    - type: param
+      key: UsbGps
+      equals: true

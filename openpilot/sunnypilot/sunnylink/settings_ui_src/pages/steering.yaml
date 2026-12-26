@@ -359,3 +359,130 @@ sections:
       key: AutoLaneChangeTimer
       op: '>'
       value: 0
+  # LanPilot
+  - key: PassPrompt
+    widget: toggle
+    title: Ask to Pass
+    description: Asks if you want to pass after 20 seconds behind a slower car, on roads with a limit of 60 mph or more.
+      Signal left to start the lane change.
+    details: |-
+      It can't tell a passing lane from an oncoming one, or see cars coming up from behind, so always look first.
+    enablement:
+    - type: capability
+      field: has_bsm
+      equals: true
+    - $ref: '#/macros/not_family_mode'
+# LanPilot
+- id: parking_guide
+  title: Parking Guide (Experimental)
+  description: Shows on the comma how to pull into your own spot. Spots are saved on the comma, parked in them.
+  items:
+  - key: ParkingGuide
+    widget: toggle
+    title: Parking Guide
+    description: Uses printed markers you put up at your spot. You do all of the steering, gas and braking.
+    details: |-
+      It can't see people, pets, cars or anything else in the way, so watch the driveway.
+    enablement:
+    - $ref: '#/macros/not_family_mode'
+  sub_panels:
+  - id: parking_guide_settings
+    label: Parking Guide Settings
+    trigger_key: ParkingGuide
+    trigger_condition:
+      type: param
+      key: ParkingGuide
+      equals: true
+    items:
+    - key: ParkingHouseOnRight
+      widget: toggle
+      title: House Is to the Right
+      description: Which turn signal picks the spot by the house at the stop point. The other one picks the carport.
+    - key: ParkingBigMarkers
+      widget: toggle
+      title: Large Markers
+      description: On for black squares 13 inches wide, off for 6.5 inches. Restart the car after changing this, then
+        save the spots again.
+    - key: ParkingGapLeft
+      widget: option
+      title: 'Carport: Room on the Left'
+      description: From the side of the parked car, not its mirror, to the wall or barrier. 0 if there isn't one.
+      min: 0
+      max: 96
+      step: 1
+      unit: in
+    - key: ParkingGapRight
+      widget: option
+      title: 'Carport: Room on the Right'
+      description: From the side of the parked car, not its mirror, to the wall or barrier. 0 if there isn't one.
+      min: 0
+      max: 96
+      step: 1
+      unit: in
+    - key: ParkingGapFront
+      widget: option
+      title: 'Carport: Room in Front'
+      description: From the front bumper to the wall or barrier. 0 if there isn't one.
+      min: 0
+      max: 96
+      step: 1
+      unit: in
+    - key: ParkingHouseGapLeft
+      widget: option
+      title: 'By the House: Room on the Left'
+      description: From the side of the parked car, not its mirror, to the wall or barrier. 0 if there isn't one.
+      min: 0
+      max: 96
+      step: 1
+      unit: in
+    - key: ParkingHouseGapRight
+      widget: option
+      title: 'By the House: Room on the Right'
+      description: From the side of the parked car, not its mirror, to the wall or barrier. 0 if there isn't one.
+      min: 0
+      max: 96
+      step: 1
+      unit: in
+    - key: ParkingHouseGapFront
+      widget: option
+      title: 'By the House: Room in Front'
+      description: From the front bumper to the wall or barrier. 0 if there isn't one.
+      min: 0
+      max: 96
+      step: 1
+      unit: in
+- id: game_controller
+  title: Game Controller Steering (Experimental)
+  description: Steer with a controller plugged into the comma, from the driver's seat, at low speed
+  items:
+  - key: GameController
+    widget: toggle
+    title: Game Controller Steering
+    description: Keep the left trigger pulled and use the left stick. You work the pedals, or with alpha longitudinal
+      the right stick goes and stops. Needs Steer Without Cruise on and Jetlink off.
+    enablement:
+    - $ref: '#/macros/not_engaged'
+    - $ref: '#/macros/not_family_mode'
+    sub_items:
+    - key: GameControllerSpeed
+      widget: option
+      title: Controller Top Speed
+      description: Controller steering ends a little above it, also when you work the pedals. Faster takes much longer to
+        stop, so go up one step at a time.
+      # values are the index into hand_steer.TOP_SPEEDS
+      options:
+      - value: 0
+        label: 2.5 mph
+      - value: 1
+        label: 5 mph
+      - value: 2
+        label: 7.5 mph
+      - value: 3
+        label: 10 mph
+      - value: 4
+        label: 15 mph
+      enablement:
+      - $ref: '#/macros/not_engaged'
+      - type: param
+        key: GameController
+        equals: true

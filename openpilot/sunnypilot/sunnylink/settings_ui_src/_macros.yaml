@@ -13,6 +13,10 @@ macros:
   not_engaged:
     - {type: not_engaged}
 
+  # LanPilot: family_mode.py holds these off. Turned on meanwhile, they would only wait for it to end.
+  not_family_mode:
+    - {type: param, key: FamilyMode, equals: false}
+
   # sunnypilot longitudinal control is active.
   longitudinal:
     - {type: capability, field: has_longitudinal_control, equals: true}
