@@ -13,6 +13,7 @@ import numpy as np
 
 import openpilot.cereal.messaging as messaging
 from msgq.visionipc import VisionIpcClient
+from opendbc.car.structs import car
 from openpilot.cereal import log
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.common.constants import CV
@@ -21,9 +22,9 @@ from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.transformations.camera import DEVICE_CAMERAS, view_frame_from_device_frame
 from openpilot.common.transformations.orientation import rot_from_euler
-from openpilot.sunnypilot.lanpilot.parking.board import Sighting, Status, take_ask, write_status
+from openpilot.sunnypilot.lanpilot.parking.board import Mark, Sighting, Status, take_ask, write_status
 from openpilot.sunnypilot.lanpilot.parking.guide import Place
-from openpilot.sunnypilot.lanpilot.parking.pose import Camera, Sight, find_pose, locate_marker
+from openpilot.sunnypilot.lanpilot.parking.pose import Camera, Sight, find_pose, locate_marker, ray, rough_distance
 from openpilot.sunnypilot.lanpilot.parking.spot import NAMES, Driveway, Markers, Spot, load_driveway, save_driveway
 from openpilot.sunnypilot.lanpilot.parking.tags import find_tags
 
@@ -158,9 +159,22 @@ class Parking:
     self.asked, self.looks = None, []
 
   def request(self, what: str | None, now: float) -> None:
-    if what is not None:
+    if what is not None and what.startswith("remove_"):
+      self._remove(what.removeprefix("remove_"), now)
+    elif what is not None:
       self.tell("looking", now)
       self.asked = what
+
+  def _remove(self, name: str, now: float) -> None:
+    driveway = self.driveway.without(name)
+    try:
+      save_driveway(driveway)
+    except OSError:
+      cloudlog.exception("parkingd: could not save")
+      self.tell("failed", now)
+      return
+    self.driveway, self.poses = driveway, {}
+    self.tell("removed", now)
 
   def should_look(self, sm, now: float) -> bool:
     if not sm.seen["carState"] or sm["carState"].vEgo > MAX_SPEED:
@@ -168,8 +182,12 @@ class Parking:
         self.tell("moving", now)
       return False
     here = self.position(sm, now)
-    # with no request, no saved spot means nothing to look for
-    return self.asked is not None or (bool(self.driveway.spots) and not (here is not None and self.driveway.away(*here)))
+    if self.asked is not None:
+      return True
+    if not self.driveway.spots:
+      # nothing to guide to, but the screen can show whether new markers are readable
+      return sm["carState"].standstill and sm["carState"].gearShifter == car.CarState.GearShifter.park
+    return not (here is not None and self.driveway.away(*here))
 
   def update(self, sm, taken: float, pictures: list[Picture], now: float) -> Status:
     cameras = self.cameras(sm)
@@ -183,7 +201,7 @@ class Parking:
         if len(self.looks) >= LOOKS_TO_SAVE:
           self._learn(self.asked, cameras, self.position(sm, now), now)
 
-    sightings = {}
+    sightings, marks = {}, []
     if cameras is not None:
       sights = [(cameras[name], tags) for name, tags in pictures if name in cameras]
       for name, spot in self.driveway.spots.items():
@@ -192,7 +210,24 @@ class Parking:
           self.poses[name] = taken, pose
           x, y, z, roll, pitch, yaw = (float(v) for v in pose)
           sightings[name] = Sighting(Place(x, y, yaw), (z, roll, pitch))
-    return self.status(taken, sightings)
+      marks = self._marks(sights, {name: self.poses[name][1] for name in sightings})
+    return self.status(taken, sightings, marks)
+
+  def _marks(self, sights: list[Sight], poses: dict[str, np.ndarray]) -> list[Mark]:
+    """Every marker in the pictures, and the saved ones that should be there."""
+    seen: Markers = {}
+    for camera, tags in sights:
+      for code, corners in tags.items():
+        distance = rough_distance(camera, corners, self.size)
+        seen[code] = np.array([ray(camera, c) * distance for c in corners])
+    known: Markers = {}
+    for exact in (False, True):  # the exact ones win
+      for name, pose in poses.items():
+        spot = self.driveway.spots[name]
+        for code, corners in (spot.near if exact else spot.far).items():
+          known[code] = (corners - pose[:3]) @ rot_from_euler(pose[3:])
+    saved = {code for spot in self.driveway.spots.values() for code in spot.markers}
+    return [Mark(code, np.round((known | seen)[code], 3).tolist(), code in seen, code in saved) for code in sorted(known | seen)]
 
   def _find(self, name: str, spot: Spot, sights: list[Sight], taken: float) -> np.ndarray | None:
     # the markers around the spot itself are the exact ones: two of them do without the rest
@@ -205,9 +240,9 @@ class Parking:
         return pose
     return find_pose(sights, markers)  # the last one may have been a mistake
 
-  def status(self, t: float, sightings: dict[str, Sighting] | None = None) -> Status:
+  def status(self, t: float, sightings: dict[str, Sighting] | None = None, marks: list[Mark] | None = None) -> Status:
     return Status(t, sightings or {}, {name: len(spot.markers) for name, spot in self.driveway.spots.items()}, self.driveway.forks(),
-                  self.note, self.noted_at)
+                  marks or [], self.note, self.noted_at)
 
   def _learn(self, what: str, cameras: dict[str, Camera], home: tuple[float, float] | None, now: float) -> None:
     sights = [(cameras[name], tags) for name, tags in average(self.looks) if name in cameras]

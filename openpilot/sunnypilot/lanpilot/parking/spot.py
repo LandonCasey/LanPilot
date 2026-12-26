@@ -41,6 +41,9 @@ class Driveway:
   def having(self, name: str, spot: Spot) -> "Driveway":
     return replace(self, spots={**self.spots, name: spot})
 
+  def without(self, name: str) -> "Driveway":
+    return replace(self, spots={n: s for n, s in self.spots.items() if n != name})
+
   def forks(self) -> dict[str, Place]:
     return {name: spot.fork for name, spot in self.spots.items() if spot.fork is not None}
 

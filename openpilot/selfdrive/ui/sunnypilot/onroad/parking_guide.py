@@ -13,11 +13,12 @@ import raylib_nb as rl
 from opendbc.car.structs import car
 from openpilot.cereal import log
 from openpilot.common.constants import CV
+from openpilot.common.transformations.orientation import rot_from_euler
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.onroad.hud_renderer import COLORS
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.lanpilot.chime import ring
-from openpilot.sunnypilot.lanpilot.parking.board import Sighting, Status, read_status
+from openpilot.sunnypilot.lanpilot.parking.board import Mark, Sighting, Status, read_status
 from openpilot.sunnypilot.lanpilot.parking.ground import Corners, fork_line, spot_fill, spot_lines, to_screen, wall_lines
 from openpilot.sunnypilot.lanpilot.parking.guide import (
   LENGTH, NOSE, WIDTH, Advice, Fork, Picker, Place, Say, Walls, advise, at_fork, wheel_to_curvature,
@@ -47,6 +48,7 @@ SPOT_COLOR = rl.Color(26, 242, 66, 255)
 WALL_COLOR = rl.Color(235, 60, 50, 255)
 GROUND_FILL, GROUND_LINE, GROUND_WALL = rl.Color(26, 242, 66, 70), rl.Color(26, 242, 66, 220), rl.Color(235, 60, 50, 220)
 PATH_COLOR = rl.Color(70, 160, 255, 255)
+MISSING_COLOR = rl.Color(255, 180, 50, 255)
 
 WORDS = {
   Say.STRAIGHT: tr_noop("Keep going"),
@@ -57,6 +59,9 @@ WORDS = {
   Say.TRY_AGAIN: tr_noop("Back up, try again"),
 }
 GAP_PARAMS = {"carport": "ParkingGap", "house": "ParkingHouseGap"}
+MARK_SIZE = 40  # px of its words
+MARK_NEAREST = 0.5  # m ahead
+KEEP_CAMERA = 3.0  # s after the last marker, so one that comes and goes doesn't flip between cameras
 LABELS = {"carport": tr_noop("carport"), "house": tr_noop("by the house")}
 ROOM = {"left": tr_noop("Left side: {}"), "right": tr_noop("Right side: {}"), "front": tr_noop("In front: {}")}
 
@@ -96,6 +101,9 @@ class ParkingGuide(Widget):
     self._status: Status | None = None
     self._tracks: dict[str, Track] = {}
     self._picker = Picker()
+    self._since_look, self._moved_at = Place(0.0, 0.0, 0.0), 0.0  # how the car moved since the last look
+    self._marks: list[Mark] = []  # to outline now
+    self._marks_at = -KEEP_CAMERA
     self._shown_at = -RING_AGAIN
     self._stop_at = -STOP_AGAIN
     self._curvature = 0.0
@@ -108,6 +116,11 @@ class ParkingGuide(Widget):
   @property
   def showing(self) -> bool:
     return self.fork is not None or self.target is not None
+
+  @property
+  def on_picture(self) -> bool:
+    """Something is drawn over the camera picture. Markers it reads are outlined even in Park or when the guide isn't up, to show what it sees."""
+    return self.showing or time.monotonic() - self._marks_at < KEEP_CAMERA
 
   def _read_params(self) -> None:
     params = ui_state.params
@@ -123,6 +136,7 @@ class ParkingGuide(Widget):
     if status is None or (self._status is not None and status.t <= self._status.t):
       return
     self._status = status
+    self._since_look, self._moved_at = Place(0.0, 0.0, 0.0), status.t
     for name, sighting in status.sightings.items():
       self._tracks[name] = Track(sighting, sighting.place, status.t, status.t)
 
@@ -137,7 +151,14 @@ class ParkingGuide(Widget):
 
     self.fork = self.target = self.advice = None
     cs, cp = ui_state.sm["carState"], ui_state.CP
+    if not self._enabled or cs.vEgo > MAX_SPEED:
+      self._marks_at = -KEEP_CAMERA
     away = cs.vEgo > MAX_SPEED or cs.gearShifter == car.CarState.GearShifter.park
+    self._marks = []
+    if self._enabled and self._status is not None and cs.vEgo <= MAX_SPEED and now - self._status.t < LOST_AFTER:
+      self._marks = self._status.marks
+      if self._marks:
+        self._marks_at = now
     if not self._enabled or cp is None or self._status is None or away:
       self._picker.reset()
       self._tracks.clear()
@@ -147,6 +168,7 @@ class ParkingGuide(Widget):
     speed = -cs.vEgo if backing else cs.vEgo
     self._curvature = wheel_to_curvature(cs.steeringAngleDeg, cp.steerRatio, cp.wheelbase)
     self._tracks = {name: t for name, t in self._tracks.items() if name in self._status.saved and now - t.seen_at < GONE_AFTER}
+    self._since_look, self._moved_at = self._since_look.move(speed * (now - self._moved_at), self._curvature), now
     for track in self._tracks.values():
       track.move(now, speed, self._curvature)
 
@@ -244,6 +266,33 @@ class ParkingGuide(Widget):
       elif name in self._status.forks and not line_drawn:
         line_drawn = True
         draw(fork_line(), COLORS.WHITE, track.place.seen_from(self._status.forks[name]), tilt)
+
+  def draw_marks(self, transform: np.ndarray) -> None:
+    """An outline around each marker: green for a saved one it reads, orange where a saved one should be, blue for a new one."""
+    if self._covered():
+      return
+    font = gui_app.font(FontWeight.SEMI_BOLD)
+    moved = self._since_look
+    for mark in self._marks:
+      points = (np.array(mark.corners) - (moved.x, moved.y, 0.0)) @ rot_from_euler([0.0, 0.0, moved.yaw])
+      if (points[:, 0] < MARK_NEAREST).any():
+        continue
+      p = points @ transform.T
+      if (p[:, 2] <= 0).any():
+        continue
+      corners = [rl.Vector2(float(x), float(y)) for x, y in p[:, :2] / p[:, 2:]]
+      if not mark.saved:
+        text, color = tr("{} new").format(mark.number), PATH_COLOR
+      elif mark.seen:
+        text, color = str(mark.number), SPOT_COLOR
+      else:
+        text, color = tr("{} not seen").format(mark.number), MISSING_COLOR
+      for a, b in pairwise([*corners, corners[0]]):
+        rl.draw_line_ex(a, b, 6, color)
+      size = measure_text_cached(font, text, MARK_SIZE)
+      left, top = sum(c.x for c in corners) / 4 - size.x / 2, min(c.y for c in corners) - size.y - 16
+      rl.draw_rectangle_rounded(rl.Rectangle(left - 12, top - 4, size.x + 24, size.y + 8), 0.3, 8, rl.Color(0, 0, 0, 190))
+      rl.draw_text_ex(font, text, rl.Vector2(left, top), MARK_SIZE, 0, color)
 
   def _draw_fork(self, panel: rl.Rectangle) -> None:
     assert self.fork is not None

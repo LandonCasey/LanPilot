@@ -2,6 +2,8 @@ LanPilot 2026-12-26
 ===================
 * LanPilot's settings can be changed from your phone.
   Pair in Cloud > sunnylink, then open sunnylink.ai.
+* Parking Guide: remove a saved spot, and see marker counts.
+* Parking Guide: outlines each marker it reads, with its number.
 
 LanPilot 2026-12-25
 ===================

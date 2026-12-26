@@ -12,7 +12,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.lanpilot.parking.guide import Place
 
 ASK_TIMEOUT = 10.0  # s
-ASKS = ("carport", "house", "fork", "add")
+ASKS = ("carport", "house", "fork", "add", "remove_carport", "remove_house")
 
 
 @dataclass(frozen=True)
@@ -22,11 +22,21 @@ class Sighting:
 
 
 @dataclass(frozen=True)
+class Mark:
+  """A marker, for the screen to outline."""
+  number: int
+  corners: list[list[float]]  # (4, 3), around the car as in pose.py, from its own top left
+  seen: bool  # in this look, or only where a saved one should be
+  saved: bool
+
+
+@dataclass(frozen=True)
 class Status:
   t: float  # s, time.monotonic when the picture was taken
   sightings: dict[str, Sighting] = field(default_factory=dict)  # by the spot's name
   saved: dict[str, int] = field(default_factory=dict)  # markers known for each saved spot
   forks: dict[str, Place] = field(default_factory=dict)  # the stop point from each spot that knows it
+  marks: list[Mark] = field(default_factory=list)
   note: str = ""  # how the last request went: a key of the settings page's messages
   noted_at: float = 0.0
 
@@ -71,13 +81,14 @@ def read_status() -> Status | None:
       z, roll, pitch = seen["tilt"]
       sightings[name] = Sighting(Place(**seen["place"]), (z, roll, pitch))
     forks = {name: Place(**place) for name, place in data["forks"].items()}
-    return Status(data["t"], sightings, data["saved"], forks, data["note"], data["noted_at"])
+    return Status(data["t"], sightings, data["saved"], forks, [Mark(**m) for m in data["marks"]], data["note"], data["noted_at"])
   except (TypeError, KeyError, ValueError, AttributeError):
     return None
 
 
 def ask(what: str, now: float) -> None:
-  """what is a spot's name to save this place as it, "fork" for the stop point, or "add" for more markers."""
+  """what is a spot's name to save this place as it, "fork" for the stop point, "add" for more markers, or "remove_"
+  and a spot's name to forget it."""
   _write(ask_path(), {"what": what, "t": now})
 
 

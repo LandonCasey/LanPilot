@@ -21,8 +21,9 @@ class AugmentedRoadViewSP:
 
   @property
   def parking(self) -> bool:
-    """The parking guide is up. It draws on the ground close ahead, which only the wide camera sees."""
-    return self._hud_renderer.parking_guide.showing
+    """The parking guide draws over the picture: on the ground close ahead and around the markers, which only the wide camera sees."""
+    return self._hud_renderer.parking_guide.on_picture
 
   def _draw_parking_spot(self) -> None:
     self._hud_renderer.parking_guide.draw_ground(self._content_rect, self.model_renderer.car_space_transform)
+    self._hud_renderer.parking_guide.draw_marks(self.model_renderer.car_space_transform)

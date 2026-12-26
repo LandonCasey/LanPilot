@@ -28,7 +28,13 @@ split. With only one spot, save it as the carport and skip the rest.
 7. If the house is to the right at the stop point, turn on **House Is to the Right**.
 8. Measure from the parked car to the wall on each side and in front, for each spot, and enter those.
 
-If a marker moves, save its spot again, and then the stop point.
+If a marker moves, save its spot again, and then the stop point. The settings page shows how many markers each spot has.
+
+At low speed and in Park, the screen outlines each marker the comma reads, with its number: green for a saved one, blue
+for a new one, and orange where a saved one should be but isn't read. No outline at all means it can't read that marker:
+check that there is white on all four sides of it. You can use this to try places for the markers before saving anything.
+
+To undo a spot saved by mistake, press **Remove** beside it there.
 
 ## Use it
 
