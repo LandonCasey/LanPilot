@@ -11,7 +11,7 @@ from opendbc.car.structs import car
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.transformations.orientation import rot_from_euler
-from openpilot.sunnypilot.lanpilot.parking import board, spot
+from openpilot.sunnypilot.lanpilot.parking import board, record, spot
 from openpilot.sunnypilot.lanpilot.parking.ground import spot_fill, spot_lines, to_screen, wall_lines
 from openpilot.sunnypilot.lanpilot.parking.guide import (
   LENGTH, NOSE, WIDTH, Fork, Picker, Place, Say, Walls, advise, at_fork, can_reach, curvature_to_wheel, path_curvature, wheel_to_curvature,
@@ -19,6 +19,7 @@ from openpilot.sunnypilot.lanpilot.parking.guide import (
 from openpilot.sunnypilot.lanpilot.parking.parkingd import LOOKS_TO_SAVE, Parking
 from openpilot.sunnypilot.lanpilot.parking.motion import Motion
 from openpilot.sunnypilot.lanpilot.parking.pose import find_pose, locate_marker
+from openpilot.sunnypilot.lanpilot.parking.record import KEEP, LONGEST, Recorder, folder, summary
 from openpilot.sunnypilot.lanpilot.parking.spot import Driveway, Spot, load_driveway, save_driveway
 from openpilot.sunnypilot.lanpilot.parking.tags import _TURNED, CODES, draw_tag, find_tags
 from openpilot.sunnypilot.lanpilot.tests.parking_scene import CONFIG, MARKERS, RPY, SIZE, WIDE, camera, corners_of, render, seen_from
@@ -195,7 +196,8 @@ class FakeMaster(dict):
 
 @pytest.fixture
 def files(monkeypatch, tmp_path):
-  monkeypatch.setattr(spot, "lanpilot_root", lambda: tmp_path / "lanpilot")
+  for module in (spot, record):
+    monkeypatch.setattr(module, "lanpilot_root", lambda: tmp_path / "lanpilot")
   monkeypatch.setattr(board.Paths, "shm_path", lambda: str(tmp_path))
   return tmp_path
 
@@ -276,6 +278,55 @@ class TestFork:
     (Place(-10, 0, 0), True), (Place(-10, 5, math.radians(-80)), True), (Place(-4, 4, math.radians(-80)), False), (Place(-2, 1.5, 0), False)])
   def test_whether_the_turn_can_be_made(self, place, reached):
     assert can_reach(place) == reached
+
+
+class TestRecorder:
+  @staticmethod
+  def drive(recorder, t=100.0, seconds=5.0, speed=1.0, parked=False):
+    for i in range(int(seconds * 20)):
+      recorder.add((t + i / 20, 1, i / 20 * speed, 0.0, 0.0, speed, 50.0, 30.0, 1.0, 1.0, 5.0, 0.0, 1, 0, 0.0, 0, 1), parked)
+
+  def test_a_press_starts_and_another_saves(self, files):
+    recorder = Recorder()
+    self.drive(recorder)
+    recorder.toggle(100.0)
+    self.drive(recorder)
+    recorder.spot(101.0, "house", -4.0, 0.2, 0.1)
+    recorder.save_ended(105.0)
+    assert (recorder.on, recorder.said) == (True, "on")
+    recorder.toggle(105.0)
+    recorder.save_ended(105.0)
+    assert (recorder.on, recorder.said, recorder.said_at) == (False, "saved", 105.0)
+    path, = folder().iterdir()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    lines = summary(json.loads(path.read_text()))
+    assert "100 rows" in lines[0] and "wheel to 50 deg left" in lines[1] and "never" in lines[2]
+    assert any("| h -4.00 0.20 0.100" in line for line in lines)
+
+  def test_it_ends_by_itself(self, files):
+    for how in ({"parked": True}, {"speed": 6.0}, {"seconds": LONGEST + 1}):
+      recorder = Recorder()
+      recorder.toggle(100.0)
+      self.drive(recorder, **how)
+      recorder.save_ended(300.0)
+      assert recorder.said == "saved"
+    recorder.toggle(100.0)
+    self.drive(recorder, speed=0.0, parked=True)  # not driven off yet
+    recorder.save_ended(300.0)
+    assert recorder.on
+
+  def test_nothing_from_the_car_and_old_ones(self, files):
+    recorder = Recorder()
+    for _ in range(KEEP + 2):
+      recorder.toggle(100.0)
+      self.drive(recorder)
+      recorder.toggle(105.0)
+      recorder.save_ended(105.0)
+    assert len(list(folder().iterdir())) == KEEP
+    recorder.toggle(100.0)
+    recorder.toggle(101.0)
+    recorder.save_ended(101.0)
+    assert recorder.said == "failed"
 
 
 class TestParking:
@@ -430,6 +481,17 @@ class TestParking:
       if i == 200:
         assert parking.update(FakeMaster(), 120.0, [], 120.0).sightings["carport"].place.x == pytest.approx(-23, abs=0.1)
     assert not parking.update(FakeMaster(), 139.9, [], 139.9).sightings
+
+  def test_the_way_in_is_recorded_with_where_markers_put_the_car(self, files):
+    parking, _ = self.save()
+    parking.request("record", 100.0)
+    TestRecorder.drive(parking.recorder)
+    assert parking.update(FakeMaster(speed=1.0), 101.0, look(pose_at(-3, 0, 0)), 101.0).recording == "on"
+    parking.request("record", 105.0)
+    parking.recorder.save_ended(105.0)
+    assert parking.status(105.0).recording == "saved"
+    spotted, = json.loads(next(folder().iterdir()).read_text())["spotted"]
+    assert spotted[:2] == [1.0, "carport"] and spotted[2] == pytest.approx(-3, abs=0.15)
 
   def test_why_it_could_not_save(self, files):
     assert self.save(markers={})[1].note == "no_markers"

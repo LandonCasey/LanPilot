@@ -6,6 +6,7 @@ LanPilot 2026-12-26
 * Parking Guide: outlines each marker it reads, with its number.
 * Parking Guide: keeps guiding when the markers go out of view.
 * Parking Guide: small or far markers are saved too.
+* Controller: A records the way into your parking spot.
 
 LanPilot 2026-12-25
 ===================

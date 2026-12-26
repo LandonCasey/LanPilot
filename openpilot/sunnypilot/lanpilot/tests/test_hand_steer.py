@@ -15,8 +15,8 @@ from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.car.helpers import convert_to_capnp
 from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.sunnypilot.lanpilot import hand_steer
-from openpilot.sunnypilot.lanpilot.gamepad import (ABS_RY, ABS_X, ABS_Z, ABS_RZ, BTN_C, BTN_TL2, EV_ABS, EV_KEY, EV_SYN, EVENT, GENERIC_LEFT_TRIGGER,
-                                                   KEY_BYTES, SYN_DROPPED, Gamepad, Reader, Stick, Trigger, make_message, shape)
+from openpilot.sunnypilot.lanpilot.gamepad import (ABS_RY, ABS_X, ABS_Z, ABS_RZ, BTN_C, BTN_SOUTH, BTN_TL2, EV_ABS, EV_KEY, EV_SYN, EVENT, GENERIC_LEFT_TRIGGER,
+                                                   KEY_BYTES, SYN_DROPPED, Button, Gamepad, Reader, Stick, Trigger, make_message, shape)
 from openpilot.sunnypilot.lanpilot.hand_steer import (END_SPEEDS, MAX_AGE, MAX_SPEED, PAD_SERVICE, SPEED_PARAM, STATE_SERVICE, TOP_SPEEDS, TURN_LIMIT,
                                                       State, cruise_events, guard)
 from openpilot.sunnypilot.mads.tests.mads_harness import car_state, make_mads
@@ -555,6 +555,7 @@ class TestGamepad:
     pad.name = "test"
     pad.steering, pad.speed = Stick(ABS_X, 0, 255), Stick(ABS_RY, 0, 255)
     pad.trigger = Trigger(EV_ABS, ABS_Z, 0, 255)
+    pad.record = Button(BTN_SOUTH)
     return pad
 
   @staticmethod
@@ -611,6 +612,17 @@ class TestGamepad:
     pad.trigger.report(0)
     pad._sync()
     assert pad.held
+
+  def test_each_press_of_a_counts_once(self):
+    pad = self.pad()
+    assert not pad.record.take()
+    pad.handle(self.events((EV_KEY, BTN_SOUTH, 1), (EV_KEY, BTN_SOUTH, 2), (EV_KEY, BTN_SOUTH, 0)))
+    assert pad.record.take() and not pad.record.take()
+    pad.handle(self.events((EV_KEY, BTN_SOUTH, 1)))
+    pad._axis, pad._ioctl = lambda code: (0, 0, 255, 0, 0, 0), lambda number, size: b"\xff" * size
+    pad.record.take()
+    pad._sync()  # still down
+    assert not pad.record.take()
 
   def test_shape(self):
     assert shape(128, 0, 255) == 0 and shape(-32768, -32768, 32767) == 1 and shape(5, 5, 5) == 0
