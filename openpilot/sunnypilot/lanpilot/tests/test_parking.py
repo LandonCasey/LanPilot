@@ -17,6 +17,7 @@ from openpilot.sunnypilot.lanpilot.parking.guide import (
   LENGTH, NOSE, WIDTH, Fork, Picker, Place, Say, Walls, advise, at_fork, can_reach, curvature_to_wheel, path_curvature, wheel_to_curvature,
 )
 from openpilot.sunnypilot.lanpilot.parking.parkingd import LOOKS_TO_SAVE, Parking
+from openpilot.sunnypilot.lanpilot.parking.motion import Motion
 from openpilot.sunnypilot.lanpilot.parking.pose import find_pose, locate_marker
 from openpilot.sunnypilot.lanpilot.parking.spot import Driveway, Spot, load_driveway, save_driveway
 from openpilot.sunnypilot.lanpilot.parking.tags import _TURNED, CODES, draw_tag, find_tags
@@ -349,6 +350,47 @@ class TestParking:
       corners = np.array(saved[n].corners)
       assert corners[:, 1:] / corners[:, :1] == pytest.approx(around[n][:, 1:] / around[n][:, :1], abs=0.002)
       assert corners[:, 0] == pytest.approx(around[n][:, 0], rel=0.1)
+
+  def test_it_goes_on_without_the_markers(self, files):
+    """Read once from 15 m back, then not again on a curved way in, with the speed 2% off and a drifting gyro."""
+    motion = Motion()
+    parking = Parking(SIZE, motion)
+    parking.driveway = CARPORT
+    car_at, t = Place(-15.0, 0.4, math.radians(-3)), 100.0
+    sm = FakeMaster(speed=1.5)
+    motion.drive(t, 0.0, 0.0)
+    assert parking.update(sm, t, look(pose_at(car_at.x, car_at.y, -3)), t).sightings["carport"].carried == 0
+    for i in range(180):  # 9 s
+      t += 0.05
+      rate = 0.15 * math.sin(i / 180 * 2 * math.pi)
+      car_at = car_at.turn(1.5 * 0.05, rate * 0.05)
+      motion.drive(t, 1.5 * 1.02, rate + math.radians(0.2))
+    seen = parking.update(sm, t, [], t).sightings["carport"]
+    assert seen.carried == pytest.approx(13.5, rel=0.05)
+    assert (seen.place.x, seen.place.y) == (pytest.approx(car_at.x, abs=0.5), pytest.approx(car_at.y, abs=0.4))
+    assert seen.place.yaw == pytest.approx(car_at.yaw, abs=math.radians(3))
+
+    # one marker alone could face two ways, but only one fits how the car got here
+    one = {0: MARKERS[0]}
+    here = pose_at(car_at.x, car_at.y, math.degrees(car_at.yaw))
+    seen = parking.update(sm, t, look(here, markers=one), t).sightings["carport"]
+    assert seen.carried == 0
+    assert (seen.place.x, seen.place.y) == (pytest.approx(car_at.x, abs=0.15), pytest.approx(car_at.y, abs=0.15))
+
+    motion.drive(t + 5, 1.5, 0.0)  # it could be anywhere after a gap
+    assert not parking.update(sm, t + 5, [], t + 5).sightings
+
+  def test_it_does_not_go_on_forever(self, files):
+    motion = Motion()
+    parking = Parking(SIZE, motion)
+    parking.driveway = CARPORT
+    motion.drive(100.0, 0.0, 0.0)
+    parking.update(FakeMaster(), 100.0, look(pose_at(-3, 0, 0)), 100.0)
+    for i in range(1, 400):
+      motion.drive(100 + i * 0.1, -1.0, 0.0)
+      if i == 200:
+        assert parking.update(FakeMaster(), 120.0, [], 120.0).sightings["carport"].place.x == pytest.approx(-23, abs=0.1)
+    assert not parking.update(FakeMaster(), 139.9, [], 139.9).sightings
 
   def test_why_it_could_not_save(self, files):
     assert self.save(markers={})[1].note == "no_markers"

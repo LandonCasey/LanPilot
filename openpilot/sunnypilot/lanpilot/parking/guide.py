@@ -49,10 +49,14 @@ class Place:
     return [self.at(NOSE, -side), self.at(NOSE, side), self.at(NOSE - LENGTH, side), self.at(NOSE - LENGTH, -side)]
 
   def move(self, distance: float, curvature: float) -> "Place":
-    """Drive an arc, curving right for a positive curvature. The rear axle is what follows it."""
+    """Drive an arc, curving right for a positive curvature."""
+    return self.turn(distance, distance * curvature)
+
+  def turn(self, distance: float, angle: float) -> "Place":
+    """Drive an arc, turning right by a positive angle. The rear axle is what follows it."""
     x, y = self.at(-REAR_AXLE, 0.0)
-    middle = self.yaw + distance * curvature / 2
-    x, y, yaw = x + distance * math.cos(middle), y + distance * math.sin(middle), self.yaw + distance * curvature
+    middle = self.yaw + angle / 2
+    x, y, yaw = x + distance * math.cos(middle), y + distance * math.sin(middle), self.yaw + angle
     return Place(x + REAR_AXLE * math.cos(yaw), y + REAR_AXLE * math.sin(yaw), yaw)
 
 

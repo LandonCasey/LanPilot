@@ -4,6 +4,7 @@ LanPilot 2026-12-26
   Pair in Cloud > sunnylink, then open sunnylink.ai.
 * Parking Guide: remove a saved spot, and see marker counts.
 * Parking Guide: outlines each marker it reads, with its number.
+* Parking Guide: keeps guiding when the markers go out of view.
 
 LanPilot 2026-12-25
 ===================
