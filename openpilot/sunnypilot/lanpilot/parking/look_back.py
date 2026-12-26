@@ -38,12 +38,17 @@ def looks(video: Path) -> list[dict[int, int]]:
   width, height = int(size[1]), int(size[2])
   result = []
   step = round(FPS * PERIOD)
-  args = ["ffmpeg", "-v", "error", "-f", "hevc", "-r", str(FPS), "-i", str(video), "-vf", f"select=not(mod(n\\,{step}))", "-fps_mode", "passthrough",
-          "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
+  args = ["ffmpeg", "-v", "error", "-f", "hevc", "-i", str(video), "-vsync", "0", "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"]
+  bright, whole = width * height, width * height * 3 // 2  # the brightness comes first in each picture
   with subprocess.Popen(args, stdout=subprocess.PIPE) as proc:
     assert proc.stdout is not None
-    while len(data := proc.stdout.read(width * height)) == width * height:
-      result.append({code: round(float(np.ptp(c[:, 0]))) for code, c in sorted(find_tags(np.frombuffer(data, np.uint8).reshape(height, width)).items())})
+    n = 0
+    while len(data := proc.stdout.read(whole)) == whole:
+      n += 1
+      if n % step != 1:
+        continue
+      gray = np.frombuffer(data, np.uint8, bright).reshape(height, width).copy()
+      result.append({code: round(float(np.ptp(c[:, 0]))) for code, c in sorted(find_tags(gray).items())})
   return result
 
 
