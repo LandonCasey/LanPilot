@@ -24,6 +24,7 @@ from openpilot.sunnypilot.lanpilot.drive_log import COLUMNS, drive_length, drive
   read_drive, routes_dir, sent_marker, take_missing_gps
 from openpilot.sunnypilot.lanpilot.link_status import Link
 from openpilot.sunnypilot.lanpilot.marks import MAX_BYTES, save_marks
+from openpilot.sunnypilot.lanpilot.turn_slow import Learner
 from openpilot.sunnypilot.lanpilot.turns import find_turns
 
 PERIOD = 60  # s
@@ -173,8 +174,10 @@ def main():
     prune_drives(directory)
 
   link = Link()
+  learner = Learner(directory)
   wait = PERIOD
   while True:
+    learner.update()
     sm.update(2000)
     # whoever sends during drives has accepted mobile data, and the drive's last minute still has to go out
     config = load_config() if connected(sm, allow_metered=params.get_bool("RouteLive")) else None

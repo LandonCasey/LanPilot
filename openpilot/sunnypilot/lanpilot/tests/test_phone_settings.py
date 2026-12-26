@@ -12,7 +12,7 @@ from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import _walk_
 
 GAPS = {f"{spot}{side}": 96 for spot in ("ParkingGap", "ParkingHouseGap") for side in ("Left", "Right", "Front")}
 SETTINGS = {**dict.fromkeys(HELD_OFF, True), "ParkingHouseOnRight": True, "ParkingBigMarkers": True, "RouteRecorder": True,
-            "RouteLive": True, "UsbGps": True, "UsbGpsDistance": 15, SPEED_PARAM: len(TOP_SPEEDS) - 1, **GAPS}
+            "RouteLive": True, "SpeedLimitAutoRaise": True, "UsbGps": True, "UsbGpsDistance": 15, SPEED_PARAM: len(TOP_SPEEDS) - 1, **GAPS}
 
 
 @pytest.fixture

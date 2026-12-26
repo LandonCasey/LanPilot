@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { after, before, test } from "node:test";
 import { covers, cutPath, decodeTrack, distance, heading, limitKind, markedAlong, markedRoads, mergeTurns, MPH, nearest, pathAlong, pathLength, roadRuns, runs, speedKind, spotOn } from "../public/geo.js";
+import { passAt, profile } from "../public/tuning.js";
 import { cleanMark } from "../src/validate.js";
 import { deviceToken, ownerToken, start, strangerToken, token } from "./harness.js";
 
@@ -293,5 +295,25 @@ test("cutting a road where it was cut before gives the same stretches", () => {
   for (const nudge of [0, 1e-9, -1e-9]) { // a sum of lengths can land on either side of the point
     let along = 0;
     assert.deepEqual(cutPath(joined, once.slice(0, -1).map((p) => (along += pathLength(p)) + nudge)), once);
+  }
+});
+
+test("a tuned turn keeps its distance, and an untuned one has none", async () => {
+  assert.deepEqual(cleanMark({ ...turnMark, early_ft: 100 }), { ...turnMark, early_ft: 100 });
+  assert.ok(!("early_ft" in cleanMark(turnMark)));
+  for (const early_ft of [-1, 301, 2.5, "100", null]) assert.equal(cleanMark({ ...turnMark, early_ft }), null);
+});
+
+test("the app draws the speeds the comma slows with", async () => {
+  const known = JSON.parse(await readFile(new URL("turn_profile.json", import.meta.url), "utf8"));
+  const drives = known.drives.map((rows) => rows.map((row) => Object.fromEntries(known.columns.map((name, i) => [name, row[i]]))));
+  const passes = drives.map((rows) => passAt(rows, known.mark, known.time));
+  assert.deepEqual(passes.map((p) => p.own), known.own);
+  assert.equal(passAt(drives[0], known.mark, 500), null, "another time of the drive");
+  assert.equal(passAt(drives[0], { at: [34, -150] }, known.time), null, "another place");
+  for (const { mark, passes: count, speeds } of known.cases) {
+    const drawn = profile(passes.filter((p) => p.own).slice(0, count), mark);
+    assert.equal(drawn.length, speeds.length);
+    drawn.forEach((v, i) => assert.ok(Math.abs(v - speeds[i]) < 0.02, `${JSON.stringify(mark)} at ${i}: ${v}, not ${speeds[i]}`));
   }
 });

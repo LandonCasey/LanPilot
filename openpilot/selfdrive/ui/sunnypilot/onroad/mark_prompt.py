@@ -1,6 +1,6 @@
 """
 The turns and stop signs saved in the map app, as the car comes up to them. A turn goes green once the turn signal
-points that way. They only show: the car does not slow down, stop or turn because of them.
+points that way. They only show here: Slow for My Turns (lanpilot/turn_slow.py) is what slows the car for one.
 """
 import time
 from enum import Enum
@@ -96,6 +96,7 @@ class MarkPrompt(Widget):
     self.turn: tuple[Mark, float] | None = None  # and the meters to it
     self.stop: tuple[Mark, float] | None = None
     self.signaled = False
+    self.slowing = False
     self._seen: dict[Mark, float] = {}  # when each was last on the screen
     self._rung_at = 0.0
 
@@ -128,6 +129,7 @@ class MarkPrompt(Widget):
                             if located and self._marks else None for kind in ("turn", "stop"))
     if self.turn is not None:
       self.signaled = (cs.leftBlinker, cs.rightBlinker) == (self.turn[0].left, not self.turn[0].left)
+      self.slowing = self.signaled and sm["longitudinalPlanSP"].smartCruiseControl.map.active
     self._ring(now)
 
   def _ring(self, now: float) -> None:
@@ -149,7 +151,7 @@ class MarkPrompt(Widget):
       turn, meters = self.turn
       name = turn.name or (tr("Left turn") if turn.left else tr("Right turn"))
       color = SIGNALED_COLOR if self.signaled else COLORS.WHITE
-      draw_prompt(rect, Icon.LEFT if turn.left else Icon.RIGHT, name, distance_text(meters, ui_state.is_metric), color)
+      draw_prompt(rect, Icon.LEFT if turn.left else Icon.RIGHT, name, tr("slowing") if self.slowing else distance_text(meters, ui_state.is_metric), color)
       row = 1
     if self.stop is not None:
       stop, meters = self.stop

@@ -1,5 +1,5 @@
 """
-Slow Without Asking (SpeedLimitAutoLower) under random signs and presses, with the real resolver, set speed and
+Slow and Speed Up Without Asking (SpeedLimitAutoLower, SpeedLimitAutoRaise) under random signs and presses, with the real resolver, set speed and
 prompt text. The seeds are fixed, so a failure repeats.
 """
 import random
@@ -11,7 +11,7 @@ from openpilot.cereal import custom
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET, VCruiseHelper
-from openpilot.sunnypilot.selfdrive.car.cruise_arbiter import LOWER_READ_FRAMES
+from openpilot.sunnypilot.selfdrive.car.cruise_arbiter import LOWER_READ_FRAMES, RAISE_READ_FRAMES
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import speed_limit_resolver
 from openpilot.sunnypilot.selfdrive.selfdrived import events_zp
 
@@ -23,11 +23,12 @@ FRAMES = 3000  # 30 s
 
 
 class Drive:
-  def __init__(self, seed):
+  def __init__(self, seed, auto_raise=False):
     self.rng = random.Random(seed)
     self.helper = VCruiseHelper(CP, custom.CarParamsSP(pcmCruiseSpeed=True))
     self.arbiter = self.helper.cruise_arbiter
     self.arbiter.enabled = self.arbiter.auto_lower = True  # not the params: they would leak into other tests
+    self.arbiter.auto_raise = auto_raise
     self.resolver = speed_limit_resolver.SpeedLimitResolver(CP)
     self.sign = 0  # mph the car reads now
     self.read_frames: dict[int, int] = {}  # frames each sign was read for, over its blanks
@@ -105,3 +106,18 @@ def test_random_drives(monkeypatch, seeds):
         assert read >= LOWER_READ_FRAMES - 5, f"seed {seed}: {before} -> {after} mph for a sign read for {read / 100} s"
         lowered += 1
   assert asked > 3 and lowered > 10, "the drives no longer reach what this is about"
+
+
+@pytest.mark.parametrize("seeds", [range(i, i + 10) for i in range(0, 40, 10)], ids=lambda s: f"seeds{s.start}")
+def test_random_drives_without_asking(seeds):
+  raised = 0
+  for seed in seeds:
+    drive = Drive(seed, auto_raise=True)
+    for before, _, _, held in drive.run():
+      assert not drive.arbiter.prompting, f"seed {seed}: asked"
+      after = drive.set_mph
+      if after > before and held is None:
+        read = drive.read_frames.get(after, 0)
+        assert read >= RAISE_READ_FRAMES - 5, f"seed {seed}: {before} -> {after} mph for a sign read for {read / 100} s"
+        raised += 1
+  assert raised > 5, "the drives no longer reach what this is about"

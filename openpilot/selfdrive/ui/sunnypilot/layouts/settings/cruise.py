@@ -10,6 +10,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.alpha_longitudinal_toggl
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_sub_layouts.speed_limit_settings import SpeedLimitSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_zp import CurveSpeed
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.sunnypilot.lanpilot.turn_slow import PARAM as TURN_SLOW_PARAM, learned_count
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.helpers import icbm_moves_speed_limits
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.sunnypilot.lib.styles import style
@@ -27,6 +28,13 @@ ACC_ENABLED_DESCRIPTION = tr_noop("Enable custom Short & Long press increments f
 ACC_NOLONG_DESCRIPTION = tr_noop("This feature can only be used with zoompilot longitudinal control enabled.")
 ACC_PCMCRUISE_DISABLED_DESCRIPTION = tr_noop("This feature is not supported on this platform due to vehicle limitations.")
 ONROAD_ONLY_DESCRIPTION = tr_noop("Start the vehicle to check vehicle compatibility.")
+
+
+def my_turns_description() -> str:
+  learned, saved = learned_count()
+  return tr("With the turn signal on, slows for a turn saved in your map app the way you drove it before. It does not stop, " +
+            "so stop signs are yours. A turn counts once a recorded drive has it with your own foot on the brake.") + \
+    " " + tr("Learned so far: {} of {} saved turns.").format(learned, saved)
 
 
 class CruiseLayout(Widget):
@@ -50,6 +58,12 @@ class CruiseLayout(Widget):
       title=tr("Slow for Curves: Map"),
       description=tr("Use map data to estimate the appropriate speed to drive through turns ahead."),
       param="SmartCruiseControlMap")
+
+    self.my_turns_toggle = toggle_item_sp(
+      title=lambda: tr("Slow for My Turns"),
+      description=my_turns_description,
+      param=TURN_SLOW_PARAM)
+    self.my_turns_toggle.set_visible(lambda: ui_state.has_longitudinal_control)
 
     self.curve_speed = CurveSpeed(self.scc_v_toggle, self.scc_m_toggle)
 
@@ -83,6 +97,7 @@ class CruiseLayout(Widget):
       self.scc_v_toggle,
       self.scc_m_toggle,
       self.curve_speed.item,
+      self.my_turns_toggle,
       self.sla_settings_button,
       self.custom_acc_toggle,
       self.custom_acc_short_increment,

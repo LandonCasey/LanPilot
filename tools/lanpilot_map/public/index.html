@@ -73,7 +73,7 @@
       <button id="add-stop" type="button" class="primary">Mark a stop sign</button>
       <button id="add-school" type="button" class="primary">Mark a school zone</button>
     </div>
-    <p class="quiet">The comma shows your turns and stop signs as you come up to them, a few minutes after you save them. Turn a mark off to hide it. The car doesn't slow down or steer for turns and stop signs.</p>
+    <p class="quiet">The comma shows your turns and stop signs as you come up to them, a few minutes after you save them. Turn a mark off to hide it. The car doesn't stop or steer for them. It slows for a turn only with Slow for My Turns on, the way you drove it before. Tap Tune on a turn to see your speeds there, and to change how the car takes it.</p>
     <p class="quiet">Speeds count as the posted limit on that road, for whatever Speed Limit is set to on the comma. This needs the marked speeds update on the comma, and new ones count the next time the car starts. Family Mode ignores them.</p>
     <p class="quiet">School zones tell speed assist to ignore the school speed outside the hours you enter. This needs the school zone update on the comma.</p>
     <ul id="mark-list" class="list"></ul>
@@ -91,6 +91,21 @@
       <button id="slower" type="button" aria-label="5 mph slower">−5</button>
       <input id="mark-speed" type="number" inputmode="numeric" min="5" max="85" step="1" required>
       <button id="faster" type="button" aria-label="5 mph faster">+5</button>
+    </div>
+    <div id="tuner">
+      <label for="early">Slowed down by (feet before the turn)</label>
+      <div class="stepper">
+        <button id="later" type="button" aria-label="25 feet closer to the turn">−25</button>
+        <input id="early" type="number" inputmode="numeric" min="0" max="300" step="1" required>
+        <button id="earlier" type="button" aria-label="25 feet earlier">+25</button>
+      </div>
+      <p id="tuner-status" class="quiet" role="status"></p>
+      <figure id="tuner-figure" hidden>
+        <ul id="tuner-legend"></ul>
+        <svg id="tuner-chart" viewBox="0 0 340 190" role="img" aria-label="Speed on the way to the turn"></svg>
+        <figcaption id="tuner-readout"></figcaption>
+      </figure>
+      <button id="untune" type="button" class="small">Go back to how I drive it</button>
     </div>
     <div id="turn-side" class="switch" role="group" aria-label="Turn direction">
       <button id="side-left" type="button" aria-pressed="false">Left</button>

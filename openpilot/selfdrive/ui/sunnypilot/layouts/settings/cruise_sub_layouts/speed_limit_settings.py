@@ -71,13 +71,20 @@ class SpeedLimitSettingsLayout(Widget):
 
     self._auto_lower = toggle_item_sp(
       title=lambda: tr("Slow Without Asking"),
-      description=lambda: tr("Assist lowers your set speed to a lower speed limit by itself, and asks before every higher one: " +
-                             "cruise up accepts, cruise down keeps your speed. Any other + or - press holds until the limit changes."),
+      description=lambda: tr("Assist lowers your set speed to a lower speed limit by itself. Any + or - press holds until the limit changes."),
       param="SpeedLimitAutoLower",
     )
     # where only the driver can move the set speed, assist never asks
     self._auto_lower.set_visible(lambda: ui_state.CP is not None and not pcm_machine_owns_sla(ui_state.CP, ui_state.has_icbm)
                                  and ui_state.params.get("SpeedLimitMode", return_default=True) == int(SpeedLimitMode.assist))
+
+    self._auto_raise = toggle_item_sp(
+      title=lambda: tr("Speed Up Without Asking"),
+      description=lambda: tr("Assist also raises your set speed to a higher speed limit by itself, once it has read it for 3 seconds. " +
+                             "Off, it asks first: cruise up accepts, cruise down keeps your speed."),
+      param="SpeedLimitAutoRaise",
+    )
+    self._auto_raise.set_visible(lambda: self._auto_lower.is_visible and ui_state.params.get_bool("SpeedLimitAutoLower"))
 
     self._source_button = simple_button_item_sp(
       button_text=lambda: tr("Customize Source"),
@@ -107,6 +114,7 @@ class SpeedLimitSettingsLayout(Widget):
     items = [
       self._speed_limit_mode,
       self._auto_lower,
+      self._auto_raise,
       LineSeparatorSP(40),
       self._source_button,
       LineSeparatorSP(40),

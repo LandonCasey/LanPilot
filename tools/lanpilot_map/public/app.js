@@ -1,4 +1,5 @@
 import { compass, cutPath, decodeTrack, distance, heading, limitKind, LIMITS, markedAlong, markedRoads, mergeTurns, miles, nearest, pathAlong, pathLength, roadRuns, runs, sameTurn, speedKind, SPEEDS, spotOn, toMph } from "./geo.js";
+import { showTuner, tunerSpeed } from "./tuner.js";
 
 const L = window.L;
 const $ = (id) => document.getElementById(id);
@@ -260,7 +261,7 @@ function showTurn(turn, event) {
     ["Came in at", `${toMph(turn.v_approach)} mph`],
     ["Slowest", `${toMph(turn.v_min)} mph`],
     ["Blinker", signalText(turn)],
-  ]);
+  ], tuneButton(turn));
 }
 
 function showDriveDetail() {
@@ -282,7 +283,7 @@ function showDriveDetail() {
     const speeds = `${turn.dir === "left" ? "Left" : "Right"}, ${toMph(turn.v_approach)} down to ${toMph(turn.v_min)} mph`;
     const blinker = `Blinker ${signalText(turn)}`;
     return item(turnKey(turn), mark?.name || speeds, mark?.name ? `${speeds}. ${blinker}` : blinker,
-      () => { map.setView([turn.lat, turn.lon], 17); showTurn(turn); }, nameButton(turn));
+      () => { map.setView([turn.lat, turn.lon], 17); showTurn(turn); }, tuneButton(turn));
   });
 
   $("drive-detail").replaceChildren(
@@ -316,11 +317,11 @@ function showTurns() {
         ["Driven", `${turn.passes} times`],
         ["Usually", speeds],
         ["Blinker", `used ${turn.signaled} of ${turn.passes} times`],
-      ]);
+      ], tuneButton(turn));
     };
     L.marker([turn.lat, turn.lon], { icon: pin(`${turn.dir === "left" ? "↰" : "↱"}${turn.passes}`, "", 34), title, bubblingMouseEvents: true })
       .addTo(mergedLayer).on("click", (e) => { if (!draft) show(e); });
-    return item(key, title, `${side}, ${turn.passes} times, usually ${speeds}`, () => { map.setView([turn.lat, turn.lon], 17); show(); }, nameButton(turn));
+    return item(key, title, `${side}, ${turn.passes} times, usually ${speeds}`, () => { map.setView([turn.lat, turn.lon], 17); show(); }, tuneButton(turn));
   }));
   showPicked();
 }
@@ -365,7 +366,7 @@ function markPin(m) {
 function markSummary(...parts) {
   const [m] = parts;
   if (m.kind === "stop") return `Stop sign, heading ${compass(m.hdg)}`;
-  if (m.kind === "turn") return `${m.dir === "left" ? "Left" : "Right"} turn at ${m.speed_mph} mph, heading ${compass(m.hdg)}${m.chime === false ? ", no chime" : ""}`;
+  if (m.kind === "turn") return `${m.dir === "left" ? "Left" : "Right"} turn at ${m.speed_mph} mph, ${m.early_ft === undefined ? "" : `slowed down ${m.early_ft} ft before, `}heading ${compass(m.hdg)}${m.chime === false ? ", no chime" : ""}`;
   const length = parts.reduce((sum, part) => sum + pathLength(part.path), 0);
   if (m.kind === "school") {
     const hours = m.hours.map(([from, to]) => `${clock(from)} to ${clock(to)}`).join(", ");
@@ -375,16 +376,16 @@ function markSummary(...parts) {
   return `${parts.map((part) => part.speed_mph).join(", ")} mph for ${miles(length)} mi, ${way}`;
 }
 
-function nameButton(turn) {
+function tuneButton(turn) {
   const mark = markOn(turn);
   if (mark) return editButton(mark);
-  const save = el("button", { type: "button", className: "small", textContent: "Name it" });
+  const save = el("button", { type: "button", className: "small", textContent: "Tune" });
   save.addEventListener("click", () => openForm(turnMark(turn)));
   return save;
 }
 
 // For a speed, the whole road opens with all its stretches.
-function editButton(mark, text = "Edit") {
+function editButton(mark, text = mark.kind === "turn" ? "Tune" : "Edit") {
   const edit = el("button", { type: "button", className: "small", textContent: text });
   edit.addEventListener("click", () => {
     if (mark.kind === "speed") editRoad(markItem(mark));
@@ -707,8 +708,8 @@ function openForm(mark) {
   const isTurn = mark.kind === "turn";
   const isStop = mark.kind === "stop";
   const isSchool = mark.kind === "school";
-  $("mark-title").textContent = `${mark.id ? "Edit" : "Save"} this ${KIND_NAMES[mark.kind].toLowerCase()}`;
-  $("mark-speed-label").textContent = isTurn ? "Comfortable speed (mph)" : "School speed on the sign (mph)";
+  $("mark-title").textContent = isTurn ? "Tune this turn" : `${mark.id ? "Edit" : "Save"} this ${KIND_NAMES[mark.kind].toLowerCase()}`;
+  $("mark-speed-label").textContent = isTurn ? "Speed in the turn (mph)" : "School speed on the sign (mph)";
   $("mark-name").placeholder = isTurn ? "Turn back towards the house" : isStop ? "Stop sign" : "School name";
   $("mark-name").value = mark.name;
   $("mark-speed").value = mark.speed_mph ?? "";
@@ -716,6 +717,11 @@ function openForm(mark) {
   $("mark-speed-label").hidden = $("mark-stepper").hidden = isStop;
   $("turn-side").hidden = $("chime-row").hidden = !isTurn;
   $("chime").checked = mark.chime ?? true;
+  const step = isTurn ? 1 : 5;
+  for (const [id, sign, word] of [["slower", "−", "slower"], ["faster", "+", "faster"]]) {
+    $(id).textContent = `${sign}${step}`;
+    $(id).setAttribute("aria-label", `${step} mph ${word}`);
+  }
   $("school-days").hidden = $("school-hours").hidden = !isSchool;
   showDays(mark.days ?? SCHOOL_DAYS);
   $("hour-list").replaceChildren(); // a hidden empty time would stop the other forms
@@ -723,6 +729,19 @@ function openForm(mark) {
   $("mark-error").hidden = true;
   showSide();
   $("mark-dialog").showModal();
+  showTuner(isTurn ? form : null, passesOf);
+}
+
+// The recorded drives that took this turn, newest first, each with the times it did.
+const tracks = new Map();
+async function* passesOf(mark) {
+  const same = (turn) => sameTurn({ dir: mark.dir, hdg: mark.hdg, lat: mark.at[0], lon: mark.at[1] }, turn, 60);
+  for (const drive of drives) {
+    const times = drive.turns.filter(same).map((turn) => turn.t).reverse();
+    if (!times.length) continue;
+    if (!tracks.has(drive.id)) tracks.set(drive.id, await decodeTrack((await api(`drives/${drive.id}/track`)).track));
+    yield { rows: tracks.get(drive.id), times };
+  }
 }
 
 function showDays(days) {
@@ -769,13 +788,15 @@ function formError(text) {
 function nudge(box, by) {
   const now = Number(box.value);
   box.value = now ? Math.min(85, Math.max(5, now + by)) : 35;
+  box.dispatchEvent(new Event("input"));
 }
 
 $("mark-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (form.kind === "turn" && !form.dir) return formError("Choose left or right.");
   const mark = { ...form, name: $("mark-name").value.trim() };
-  if (mark.kind !== "stop") mark.speed_mph = Number($("mark-speed").value);
+  if (mark.kind === "turn") mark.speed_mph = tunerSpeed();
+  else if (mark.kind !== "stop") mark.speed_mph = Number($("mark-speed").value);
   if (mark.kind === "turn") mark.chime = $("chime").checked;
   if (mark.kind === "school") {
     Object.assign(mark, { days: formDays(), hours: formHours() });
@@ -837,10 +858,10 @@ on("add-school", () => startDraft("school"));
 on("add-hours", () => addHours(["", ""]));
 on("hint-next", openRoadForm);
 on("split-cancel", endDraft);
-on("slower", () => nudge($("mark-speed"), -5));
-on("faster", () => nudge($("mark-speed"), 5));
-on("side-left", () => { form.dir = "left"; showSide(); });
-on("side-right", () => { form.dir = "right"; showSide(); });
+on("slower", () => nudge($("mark-speed"), form.kind === "turn" ? -1 : -5));
+on("faster", () => nudge($("mark-speed"), form.kind === "turn" ? 1 : 5));
+on("side-left", () => { form.dir = "left"; showSide(); showTuner(form, passesOf); });
+on("side-right", () => { form.dir = "right"; showSide(); showTuner(form, passesOf); });
 on("mark-cancel", () => $("mark-dialog").close());
 
 new ResizeObserver(() => map.invalidateSize()).observe($("map"));
