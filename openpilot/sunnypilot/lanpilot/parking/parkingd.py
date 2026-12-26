@@ -27,7 +27,7 @@ from openpilot.sunnypilot.lanpilot.hand_steer import STATE_SERVICE, State
 from openpilot.sunnypilot.lanpilot.parking.board import Mark, Sighting, Status, take_ask, write_status
 from openpilot.sunnypilot.lanpilot.parking.guide import Place
 from openpilot.sunnypilot.lanpilot.parking.motion import Driven, Motion
-from openpilot.sunnypilot.lanpilot.parking.pose import Camera, Sight, facing, find_pose, locate_marker, ray, rough_distance
+from openpilot.sunnypilot.lanpilot.parking.pose import STILL_PIXEL_ERROR, Camera, Sight, Where, facing, find_pose, locate_marker, ray, rough_distance
 from openpilot.sunnypilot.lanpilot.parking.record import Recorder
 from openpilot.sunnypilot.lanpilot.parking.spot import NAMES, Driveway, Markers, Spot, load_driveway, save_driveway
 from openpilot.sunnypilot.lanpilot.parking.tags import find_tags
@@ -44,6 +44,11 @@ LOOKS_TO_SAVE = 10
 FORGET_POSE = 1.0  # s, when the car's motion isn't known
 CARRY = 25.0  # m to go on by the car's motion alone
 CARRY_TIME = 180.0  # s
+# how far off the car's own motion can be, by the root of the meters driven, and what is wrong with every look
+MOVE_ERROR, TURN_ERROR = 0.05, np.radians(0.3)
+LOOK_ERROR, LOOK_TURN_ERROR = 0.02, np.radians(0.2)
+MISFITS = 2  # looks
+MORE_LOOKS = 2  # that a new place has to fit, if it is not certain by itself
 MAX_AGE = 0.5  # s a new picture can already be; its clock is not time.monotonic's
 
 Picture = tuple[str, dict[int, np.ndarray]]  # camera name, and the markers in it
@@ -81,22 +86,26 @@ def learn(what: str, sights: list[Sight], driveway: Driveway, size: float, home:
   if what in NAMES:
     markers = locate_new(sights, {}, size, np.zeros(6))
     # it must be enough to find the way back
-    if not any(len(corners) == 4 for corners in markers.values()) and find_pose(sights, markers) is None:
+    if not any(len(corners) == 4 for corners in markers.values()) and find_pose(sights, markers, pixel_error=STILL_PIXEL_ERROR) is None:
       return None, "unclear"
     # the old stop point was measured from the old spot
     return replace(driveway.having(what, Spot(markers)), home=home or driveway.home), "saved"
 
   if not driveway.spots:
     return None, "no_spot"
-  found = {name: pose for name, spot in driveway.spots.items() if (pose := find_pose(sights, spot.markers)) is not None}
-  if not found:
+  poses = {}
+  for name, spot in driveway.spots.items():
+    found = find_pose(sights, spot.markers, pixel_error=STILL_PIXEL_ERROR)
+    if found is not None and found.settled():
+      poses[name] = found.pose
+  if not poses:
     return None, "lost"
   before, learned = driveway, 0
-  for name, pose in found.items():
+  for name, pose in poses.items():
     spot = driveway.spots[name]
     # either spot's markers then show the way to both
     new: Markers = {}
-    for other, other_pose in found.items():
+    for other, other_pose in poses.items():
       if other != name:
         new |= carry_over(before.spots[other].near, other_pose, pose)
     new = {code: corners for code, corners in new.items() if code not in spot.markers}
@@ -113,20 +122,24 @@ def learn(what: str, sights: list[Sight], driveway: Driveway, size: float, home:
 class Fix:
   """Where a marker last placed the car."""
   t: float
-  pose: np.ndarray
+  where: Where
   driven: Driven | None
 
-  def now(self, t: float, driven: Driven | None) -> tuple[np.ndarray, float] | None:
+  def now(self, t: float, driven: Driven | None) -> tuple[Where, float] | None:
     """The pose since then, by the car's motion, and the meters driven. None if it's too long ago."""
     if self.driven is None or driven is None or driven.track != self.driven.track:
-      return (self.pose, 0.0) if t - self.t < FORGET_POSE else None
+      return (self.where, 0.0) if t - self.t < FORGET_POSE else None
     distance = driven.distance - self.driven.distance
     if distance > CARRY or t - self.t > CARRY_TIME:
       return None
     step = driven.place.seen_from(self.driven.place)
-    x, y, z, roll, pitch, yaw = self.pose
-    x, y = Place(x, y, yaw).at(step.x, step.y)
-    return np.array([x, y, z, roll, pitch, yaw + step.yaw]), distance
+    x0, y0, z, roll, pitch, yaw = self.where.pose
+    x, y = Place(x0, y0, yaw).at(step.x, step.y)
+    moved = np.eye(6)
+    moved[0, 5], moved[1, 5] = y0 - y, x - x0  # facing a little off, it drifts sideways
+    side, turn = LOOK_ERROR ** 2 + MOVE_ERROR ** 2 * distance, LOOK_TURN_ERROR ** 2 + TURN_ERROR ** 2 * distance
+    spread = moved @ self.where.spread @ moved.T + np.diag([side, side, 1e-4, 1e-5, 1e-5, turn])
+    return Where(np.array([x, y, z, roll, pitch, yaw + step.yaw]), spread), distance
 
 
 def follow_motion(motion: Motion, recorder: Recorder) -> None:
@@ -175,11 +188,13 @@ class Parking:
     self.size = size
     self.motion = motion or Motion()
     self.recorder = Recorder()
-    self.driveway = load_driveway()
+    self.driveway = load_driveway(size)
     self.asked: str | None = None
     self.looks: list[list[Picture]] = []
     self.note, self.noted_at = "", 0.0
     self.fixes: dict[str, Fix] = {}  # the last from each spot
+    self.maybe: dict[str, tuple[Fix, int]] = {}  # a new place, and the looks it fits
+    self.misfits: dict[str, int] = {}  # looks in a row that the known place doesn't fit
 
   @staticmethod
   def cameras(sm) -> dict[str, Camera] | None:
@@ -253,6 +268,10 @@ class Parking:
         if len(self.looks) >= LOOKS_TO_SAVE:
           self._learn(self.asked, cameras, self.position(sm, now), now)
 
+    for name, tags in pictures:
+      for code, corners in tags.items():
+        self.recorder.read(taken, name, code, float(np.ptp(corners[:, 0])))
+
     sightings, marks, poses = {}, [], {}
     if cameras is not None:
       sights = [(cameras[name], tags) for name, tags in pictures if name in cameras]
@@ -278,7 +297,7 @@ class Parking:
         spot = self.driveway.spots[name]
         for code, corners in (spot.near if exact else spot.far).items():
           around = (corners - pose[:3]) @ rot_from_euler(pose[3:])
-          known[code] = around if len(around) == 4 else around + facing(self.size)
+          known[code] = around if len(around) == 4 else around.mean(axis=0) + facing(self.size)
     saved = {code for spot in self.driveway.spots.values() for code in spot.markers}
     return [Mark(code, np.round((known | seen)[code], 3).tolist(), code in seen, code in saved) for code in sorted(known | seen)]
 
@@ -289,20 +308,37 @@ class Parking:
     markers = spot.near if len(codes & spot.near.keys()) >= 2 else spot.markers
     driven = self.motion.at(taken)
     carried = self.fixes[name].now(taken, driven) if name in self.fixes else None
-    pose = None
-    if len(codes & markers.keys()) >= 2 or carried is None:
-      pose = find_pose(sights, markers)  # without the last one, which may have been a mistake
-    if pose is None and carried is not None:
-      # from afar a marker can look the same facing two ways: the one that fits how the car got here
-      expected, distance = carried
-      pose = find_pose(sights, markers, expected)
-      if pose is not None and (np.hypot(*(pose - expected)[:2]) > 0.5 + 0.1 * distance or abs(pose[5] - expected[5]) > np.radians(8)):
-        pose = None
-    if pose is None:
-      return carried
-    self.fixes[name] = Fix(taken, pose, driven)
-    self.recorder.spot(taken, name, float(pose[0]), float(pose[1]), float(pose[5]))
-    return pose, 0.0
+    # what the markers say goes together with how the car got here. If they disagree, one of the two was a mistake
+    where = find_pose(sights, markers, carried[0]) if carried is not None else None
+    if carried is not None and codes & markers.keys():
+      self.misfits[name] = self.misfits.get(name, 0) + 1 if where is None else 0
+      if self.misfits[name] >= MISFITS:
+        # what was known can't be right: better to say so than to guide by it
+        del self.fixes[name]
+        self.misfits[name], carried = 0, None
+    if where is None:
+      where = self._try_new(name, sights, markers, taken, driven, carried is not None)
+    if where is None:
+      return (carried[0].pose, carried[1]) if carried is not None else None
+    self.maybe.pop(name, None)
+    self.fixes[name] = Fix(taken, where, driven)
+    self.recorder.spot(taken, name, float(where.pose[0]), float(where.pose[1]), float(where.pose[5]))
+    return where.pose, 0.0
+
+  def _try_new(self, name: str, sights: list[Sight], markers: Markers, taken: float, driven: Driven | None, known: bool) -> Where | None:
+    """A new place from middle lines alone, or against how the car got here, first gathers a few looks as the car moves."""
+    before, looks = self.maybe.get(name, (None, 0))
+    expected = before.now(taken, driven) if before is not None else None
+    where = find_pose(sights, markers, expected[0]) if expected is not None else None
+    if where is None:
+      where, looks = find_pose(sights, markers), 0
+    if where is None:
+      return None
+    whole = any(len(markers[code]) == 4 for _, tags in sights for code in tags if code in markers)
+    if where.settled() and (looks >= MORE_LOOKS or (whole and not known)):
+      return where
+    self.maybe[name] = Fix(taken, where, driven), looks + 1
+    return None
 
   def status(self, t: float, sightings: dict[str, Sighting] | None = None, marks: list[Mark] | None = None) -> Status:
     return Status(t, sightings or {}, {name: len(spot.markers) for name, spot in self.driveway.spots.items()}, self.driveway.forks(),

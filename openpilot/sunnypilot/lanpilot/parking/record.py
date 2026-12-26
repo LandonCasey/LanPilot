@@ -19,6 +19,7 @@ MAX_SPEED = 10 * CV.MPH_TO_MS
 KEEP = 10
 COLUMNS = ("t", "track", "x", "y", "yaw", "speed", "wheel", "wheel_rate", "asked", "sent", "eps", "hand", "steers", "drives", "accel", "gas", "brake")
 SPOTTED = ("t", "spot", "x", "y", "yaw")
+READ = ("t", "camera", "marker", "width")  # in pixels
 FULL = 0.95  # of the torque
 ROW_PERIOD = 0.5  # s
 
@@ -34,6 +35,7 @@ class Recorder:
     self._lock = threading.Lock()
     self._rows: list[tuple] = []
     self._spotted: list[tuple] = []
+    self._read: list[tuple] = []
     self._ended = False
     self.on = False
     self.said, self.said_at = "", 0.0  # for the screen: "on", "saved" or "failed"
@@ -46,7 +48,7 @@ class Recorder:
       self._ended = True
       return
     with self._lock:
-      self._rows, self._spotted = [], []
+      self._rows, self._spotted, self._read = [], [], []
       self._ended, self.on = False, True
     self._say("on", now)
 
@@ -64,25 +66,31 @@ class Recorder:
     if self.on:
       self._spotted.append((t, name, x, y, yaw))
 
+  def read(self, t: float, camera: str, marker: int, width: float) -> None:
+    """A marker in a picture, whether or not it helped to place the car."""
+    if self.on:
+      self._read.append((t, camera, marker, round(width)))
+
   def save_ended(self, now: float) -> None:
     if not self.on or not self._ended:
       return
     with self._lock:
       self.on = False
-      rows, spotted = self._rows, self._spotted
+      rows, spotted, read = self._rows, self._spotted, self._read
     try:
       if not rows:
         raise ValueError("no news from the car")
-      _write(rows, spotted)
+      _write(rows, spotted, read)
       self._say("saved", now)
     except (OSError, ValueError):
       self._say("failed", now)
 
 
-def _write(rows: list[tuple], spotted: list[tuple]) -> None:
+def _write(rows: list[tuple], spotted: list[tuple], read: list[tuple]) -> None:
   start = rows[0][0]
   data = {"columns": COLUMNS, "rows": [[round(v, 4) for v in (r[0] - start, *r[1:])] for r in rows],
-          "spotted_columns": SPOTTED, "spotted": [[round(s[0] - start, 4), s[1], *(round(v, 4) for v in s[2:])] for s in spotted]}
+          "spotted_columns": SPOTTED, "spotted": [[round(s[0] - start, 4), s[1], *(round(v, 4) for v in s[2:])] for s in spotted],
+          "read_columns": READ, "read": [[round(r[0] - start, 4), *r[1:]] for r in read]}
   folder().mkdir(parents=True, exist_ok=True, mode=0o700)
   before = sorted(folder().glob("*.json"))
   number = int(before[-1].stem) + 1 if before else 1
@@ -107,7 +115,7 @@ def summary(data: dict) -> list[str]:
                    f"up to {max(r['wheel_rate'] * sign for r in full):.0f} deg/s")
     else:
       lines.append(f"full stick {side}: never while rolling")
-  lines.append("t x y yaw mph wheel asked sent eps hand steers drives | markers: spot x y yaw")
+  lines.append("t x y yaw mph wheel asked sent eps hand steers drives | spot x y yaw | camera marker:px")
   spotted = [dict(zip(data["spotted_columns"], s, strict=True)) for s in data["spotted"]]
   due = 0.0
   for row in rows:
@@ -117,6 +125,8 @@ def summary(data: dict) -> list[str]:
             f"{row['asked']:.2f} {row['sent']:.2f} {row['eps']:.0f} {row['hand']:.0f} {row['steers']:.0f} {row['drives']:.0f}")
     near = [s for s in spotted if due <= s["t"] < due + ROW_PERIOD]
     lines.append(line + "".join(f" | {s['spot'][0]} {s['x']:.2f} {s['y']:.2f} {s['yaw']:.3f}" for s in near[:1]))
+    widths = {(r[1][0], r[2]): r[3] for r in data.get("read", []) if due <= r[0] < due + ROW_PERIOD}
+    lines[-1] += " | " * bool(widths) + " ".join(f"{camera}{marker}:{width}" for (camera, marker), width in sorted(widths.items()))
     due = row["t"] + ROW_PERIOD - 0.01
   return lines
 
