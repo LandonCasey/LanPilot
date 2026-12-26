@@ -16,7 +16,7 @@ NAMES = ("carport", "house")  # straight on at the fork, and beside the house
 HOME_RADIUS = 200.0  # m
 MAX_REACH = 100.0  # m; no marker can be read from farther
 
-Markers = dict[int, np.ndarray]  # number -> corners (4, 3), as in pose.py
+Markers = dict[int, np.ndarray]  # number -> corners (4, 3) or center (1, 3), as in pose.py
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ def spot_path() -> Path:
 def _read_markers(data) -> Markers:
   markers = {int(code): np.array(corners, dtype=float) for code, corners in data.items()}
   for code, corners in markers.items():
-    if code not in range(len(CODES)) or corners.shape != (4, 3) or not (np.abs(corners) < MAX_REACH).all():
+    if code not in range(len(CODES)) or corners.shape not in ((4, 3), (1, 3)) or not (np.abs(corners) < MAX_REACH).all():
       raise ValueError("not a marker")
   return markers
 

@@ -101,6 +101,25 @@ class TestPose:
     assert where == pytest.approx(KNOWN[2], abs=0.05)
 
 
+  def test_a_small_marker_keeps_its_place_when_its_angle_is_unclear(self):
+    sights = exact_sights(pose_at(0, 0, 0), noise=0.3)
+    small = [(cam, {code: tags[code].mean(axis=0) + (tags[code] - tags[code].mean(axis=0)) * 0.3 for code in tags}) for cam, tags in sights]
+    where = {code: locate_marker(small[1:], code, SIZE * 0.3, np.zeros(6)) for code in KNOWN}
+    assert any(len(w) == 1 for w in where.values())
+    for code, w in where.items():
+      assert w.mean(axis=0) == pytest.approx(KNOWN[code].mean(axis=0), abs=0.25)
+
+  def test_centers_help_but_do_not_stand_alone(self):
+    pose = pose_at(-6, 0.8, -7)
+    centers = {code: corners.mean(axis=0)[None] for code, corners in KNOWN.items()}
+    found = find_pose(exact_sights(pose, noise=0.3), {**centers, 0: KNOWN[0]})
+    assert found[:2] == pytest.approx(pose[:2], abs=0.15)
+    assert found[5] == pytest.approx(pose[5], abs=math.radians(1.5))
+    two = exact_sights(pose, codes=(0, 1))
+    assert find_pose(two, centers) is None
+    assert find_pose(two, centers, pose) is None
+
+
 class TestGuide:
   def test_steering_signs(self):
     # openpilot's wheel angle is positive to the left, and curving right is positive here
@@ -281,6 +300,26 @@ class TestParking:
       # closer is what matters, and it gets better on the way
       assert (place.x, place.y) == (pytest.approx(x, abs=0.05 - x * 0.03), pytest.approx(y, abs=0.05 - x * 0.03))
       assert place.yaw == pytest.approx(math.radians(yaw), abs=math.radians(1.5))
+
+  def test_every_marker_it_reads_is_saved(self, files):
+    """Small ones on two posts, where some look the same facing two ways."""
+    size = 0.165
+    posts = {0: (3.0, -2.0, -0.25), 1: (3.0, -2.0, 0.35), 2: (5.3, 1.9, -0.1), 3: (5.3, 1.9, 0.3)}
+
+    def pictures(pose, seed):
+      return [(n, find_tags(render(n, pose, {c: (*w, 0.0) for c, w in posts.items()}, seed, size))) for n in CAMERAS]
+
+    parking = Parking(size)
+    parking.request("house", 100.0)
+    for i in range(LOOKS_TO_SAVE):
+      status = parking.update(FakeMaster(), 100.0, pictures(pose_at(0, 0, 0), i % 3), 100.0)
+    assert (status.note, status.saved) == ("saved", {"house": 4})
+    parking = Parking(size)  # another day
+    assert any(len(corners) == 1 for corners in parking.driveway.spots["house"].near.values())
+    place = parking.update(FakeMaster(speed=1.5), 200.0, pictures(pose_at(-4, 0.2, 2), 7), 200.0)
+    assert all(m.saved and len(m.corners) == 4 for m in place.marks)
+    assert place.sightings["house"].place.x == pytest.approx(-4, abs=0.2)
+    assert place.sightings["house"].place.y == pytest.approx(0.2, abs=0.2)
 
   def test_a_marker_can_be_added_from_farther_back(self, files):
     parking, _ = self.save(markers={0: MARKERS[0], 1: MARKERS[1]})
