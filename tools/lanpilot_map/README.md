@@ -69,6 +69,8 @@ python -m openpilot.sunnypilot.lanpilot.setup_map_app
 
 5. On the comma's screen, open **Settings**, then **OSM**, and turn on **Record Routes**.
 
+The app's header shows when the comma last checked in, and the **Marks** tab whether it has your latest changes. On the comma, the **LANLINK** box in the sidebar and the **OSM** settings show the same from its side.
+
 To see a drive while it is still going, also turn on **Send Routes During Drives**. The comma then sends the drive so far about once a minute, over Wi-Fi, a phone hotspot or mobile data. If you use a hotspot, set it as metered in the comma's network settings, so it isn't used for large uploads such as video.
 
 Without that, after a drive, park within reach of an unmetered Wi-Fi network. The drive appears in the app a minute or two after the car is off.

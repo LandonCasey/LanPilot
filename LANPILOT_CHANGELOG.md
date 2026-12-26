@@ -32,6 +32,7 @@ LanPilot 2026-12-24
 * The chime can be turned off for single turns in the map app.
 * Speed Up Without Asking: on along with Slow Without Asking.
 * Map app: see your speeds at a turn, and tune how it is taken.
+* LanLink shows when it last checked, and when it downloads.
 * Speeds marked in the map app now count as speed limits.
 * The map app can split a road where the speed limit changes.
 * Map app: edit a marked road as a whole, and new blue colors.

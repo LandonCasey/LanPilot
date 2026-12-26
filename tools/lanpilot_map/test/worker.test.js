@@ -317,3 +317,42 @@ test("the app draws the speeds the comma slows with", async () => {
     drawn.forEach((v, i) => assert.ok(Math.abs(v - speeds[i]) < 0.02, `${JSON.stringify(mark)} at ${i}: ${v}, not ${speeds[i]}`));
   }
 });
+
+test("the owner sees when the comma checked in, and whether it has the latest marks", async () => {
+  const as = deviceToken();
+  const times = async () => (await call("/api/device")).json();
+  const asked = async (path) => { await new Promise((done) => setTimeout(done, 5)); assert.equal(await status(path, { as }), 200); };
+  const before = Date.now();
+  await asked("/api/device");
+  const checked = await times();
+  assert.ok(checked.seen_ms >= before);
+  assert.equal((await times()).seen_ms, checked.seen_ms, "the owner looking doesn't count");
+  await asked("/api/marks");
+  const { id } = await (await call("/api/marks", { method: "POST", body: turnMark })).json();
+  let now = await times();
+  assert.ok(now.changed_ms >= now.marks_ms);
+  await asked("/api/marks");
+  now = await times();
+  assert.ok(now.marks_ms > now.changed_ms && now.seen_ms > checked.seen_ms);
+  await call("/api/marks", { method: "POST", body: { kind: "turn" } });
+  assert.equal((await times()).changed_ms, now.changed_ms, "a refused mark changes nothing");
+  for (const [method, body] of [["PUT", turnMark], ["PATCH", { enabled: false }], ["DELETE", undefined]]) {
+    await asked("/api/marks");
+    await call(`/api/marks/${id}`, { method, body });
+    now = await times();
+    assert.ok(now.changed_ms >= now.marks_ms, method);
+  }
+  assert.deepEqual(await (await call("/api/device", { as })).json(), { ok: true });
+});
+
+test("without the times' table the comma still gets its marks", async () => {
+  const other = await start();
+  try {
+    await (await other.getD1Database("DB")).prepare("DROP TABLE comma").run();
+    const get = (path, as) => other.dispatchFetch(ORIGIN + path, { headers: { "Cf-Access-Jwt-Assertion": as } });
+    assert.equal((await get("/api/marks", deviceToken())).status, 200);
+    assert.deepEqual(await (await get("/api/device", ownerToken())).json(), { seen_ms: null, marks_ms: null, changed_ms: null });
+  } finally {
+    await other.dispose();
+  }
+});
