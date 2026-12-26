@@ -206,6 +206,8 @@ sections:
       - type: param
         key: SpeedLimitMode
         equals: 3
+      enablement:
+      - $ref: '#/macros/not_family_mode'
     - key: SpeedLimitPolicy
       widget: multiple_button
       title: Speed Limit Source

@@ -1,3 +1,8 @@
+LanPilot 2026-12-26
+===================
+* LanPilot's settings can be changed from your phone.
+  Pair in Cloud > sunnylink, then open sunnylink.ai.
+
 LanPilot 2026-12-25
 ===================
 * Controller Top Speed: now also 15 mph. Default still 2.5.
