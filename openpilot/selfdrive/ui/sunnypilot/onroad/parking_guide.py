@@ -39,6 +39,7 @@ SHOW_FROM = 25.0  # m
 RING_AGAIN = 60.0  # s
 STOP_AGAIN = 3.0  # s without "Stop"; a car standing right on the line is seen a little before and past it by turns
 INCH = 0.0254
+ROUGH = 2.0  # m driven since a marker was read, after which inches to a wall mean nothing
 
 PANEL_WIDTH, PANEL_HEIGHT, FORK_HEIGHT = 620, 690, 370
 MARGIN = 40
@@ -211,7 +212,8 @@ class ParkingGuide(Widget):
     elif abs(track.place.x) > SHOW_FROM:
       self.target = None
     elif not self.lost:
-      self.advice = advise(track.place, self._walls[self.target], wheel_deg, cp.steerRatio, cp.wheelbase)
+      walls = self._walls[self.target] if track.sighting.carried < ROUGH else Walls()
+      self.advice = advise(track.place, walls, wheel_deg, cp.steerRatio, cp.wheelbase)
 
   def _ring(self, now: float, stop: bool) -> None:
     """When the guide comes up, and when it's time to stop."""
@@ -320,7 +322,10 @@ class ParkingGuide(Widget):
       note, note_color = tr(ROOM[side]).format(length_text(room, ui_state.is_metric)), WALL_COLOR
     elif advice.say not in (Say.STOP, Say.BACK_UP):
       note = tr("{} to go").format(length_text(advice.to_go, ui_state.is_metric))
-    self._draw_lines(panel, [(tr(WORDS[advice.say]), 64, 36, color), (note, 52, 116, note_color)])
+    size = 52
+    if self.target in self._tracks and self._tracks[self.target].sighting.carried >= ROUGH:
+      note, note_color, size = tr("{} to go, no markers").format(length_text(advice.to_go, ui_state.is_metric)), MISSING_COLOR, 48
+    self._draw_lines(panel, [(tr(WORDS[advice.say]), 64, 36, color), (note, size, 116, note_color)])
 
   @staticmethod
   def _draw_lines(panel: rl.Rectangle, lines: list) -> None:

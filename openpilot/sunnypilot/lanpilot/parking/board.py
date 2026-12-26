@@ -19,6 +19,7 @@ ASKS = ("carport", "house", "fork", "add", "remove_carport", "remove_house")
 class Sighting:
   place: Place  # of the comma, from the saved spot
   tilt: tuple[float, float, float] = (0.0, 0.0, 0.0)  # z, roll and pitch, as in pose.py
+  carried: float = 0.0  # m driven since a marker placed it
 
 
 @dataclass(frozen=True)
@@ -79,7 +80,7 @@ def read_status() -> Status | None:
     sightings = {}
     for name, seen in data["sightings"].items():
       z, roll, pitch = seen["tilt"]
-      sightings[name] = Sighting(Place(**seen["place"]), (z, roll, pitch))
+      sightings[name] = Sighting(Place(**seen["place"]), (z, roll, pitch), seen["carried"])
     forks = {name: Place(**place) for name, place in data["forks"].items()}
     return Status(data["t"], sightings, data["saved"], forks, [Mark(**m) for m in data["marks"]], data["note"], data["noted_at"])
   except (TypeError, KeyError, ValueError, AttributeError):

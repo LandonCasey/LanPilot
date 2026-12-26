@@ -24,7 +24,7 @@ split. With only one spot, save it as the carport and skip the rest.
 5. Stop just before the ways split, facing the way you drive in, and press Save at **Stop Point**. At least one spot's
    markers must be in view. If both spots' are, it learns how they lie to each other, and either will do later.
 6. If a marker is out of view from a spot, back up until it and a saved one are both in view, stop, and press
-   **Add More Markers**.
+   **Add More Markers**. If the way in starts with a turn, a marker you can see from the start of the turn helps most.
 7. If the house is to the right at the stop point, turn on **House Is to the Right**.
 8. Measure from the parked car to the wall on each side and in front, for each spot, and enter those.
 
@@ -44,12 +44,15 @@ Stop. Switch on the turn signal toward the spot you want, from about 20 feet bef
 from turning in doesn't count, so switch it off and on again. The other signal changes the pick.
 
 From there a view from above shows beside the picture. If the picked spot's markers aren't in view until after the turn,
-it says it can't see them: go by your own eyes until it does. In the last few feet the spot on the ground slides under the
-car, so go by the view from above there. The drawing assumes a flat driveway: where yours slopes or bends, it will look a
-little off.
+it says it can't see them: go by your own eyes until it does. When the markers drop out of view, the guide goes on by
+the car's speed and the comma's gyro, for up to 80 feet, and says "no markers". It is then likely off by a foot or so,
+so it stops giving inches to the walls until it reads one again.
+
+In the last few feet the spot on the ground slides under the car, so go by the view from above there. The drawing
+assumes a flat driveway: where yours slopes or bends, it will look a little off.
 
 ## How it works
 
 `parkingd` finds the markers (AprilTags, tag36h11) in both road cameras, and works out where the car is from the saved
 spot. It sends no messages, so it can't reach steering, gas, brakes or cruise. The screen moves the car along
-from its speed and wheel angle between looks, and stops advising 1.5 seconds after it last saw a marker.
+from its speed and wheel angle between looks, and `parkingd` follows its speed and turning while no marker can be read.

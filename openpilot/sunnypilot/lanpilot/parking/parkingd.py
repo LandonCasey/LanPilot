@@ -6,8 +6,9 @@ It only looks. It publishes no messages, so nothing it does can reach steering, 
 It runs with the car on and Parking Guide on, and looks at pictures only when slow and not known to be away from home.
 """
 import os
+import threading
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -24,6 +25,7 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS, view_frame_f
 from openpilot.common.transformations.orientation import rot_from_euler
 from openpilot.sunnypilot.lanpilot.parking.board import Mark, Sighting, Status, take_ask, write_status
 from openpilot.sunnypilot.lanpilot.parking.guide import Place
+from openpilot.sunnypilot.lanpilot.parking.motion import Driven, Motion
 from openpilot.sunnypilot.lanpilot.parking.pose import Camera, Sight, find_pose, locate_marker, ray, rough_distance
 from openpilot.sunnypilot.lanpilot.parking.spot import NAMES, Driveway, Markers, Spot, load_driveway, save_driveway
 from openpilot.sunnypilot.lanpilot.parking.tags import find_tags
@@ -37,7 +39,9 @@ IDLE_PERIOD = 1.0  # s
 GPS_TIMEOUT = 5.0  # s
 SMALL_MARKER, BIG_MARKER = 6.5 * 0.0254, 13 * 0.0254  # m across the black square
 LOOKS_TO_SAVE = 10
-FORGET_POSE = 1.0  # s
+FORGET_POSE = 1.0  # s, when the car's motion isn't known
+CARRY = 25.0  # m to go on by the car's motion alone
+CARRY_TIME = 180.0  # s
 MAX_AGE = 0.5  # s a new picture can already be; its clock is not time.monotonic's
 
 Picture = tuple[str, dict[int, np.ndarray]]  # camera name, and the markers in it
@@ -100,6 +104,38 @@ def learn(what: str, sights: list[Sight], driveway: Driveway, size: float, home:
   return (driveway, "saved") if learned else (None, "nothing_new")
 
 
+@dataclass(frozen=True)
+class Fix:
+  """Where a marker last placed the car."""
+  t: float
+  pose: np.ndarray
+  driven: Driven | None
+
+  def now(self, t: float, driven: Driven | None) -> tuple[np.ndarray, float] | None:
+    """The pose since then, by the car's motion, and the meters driven. None if it's too long ago."""
+    if self.driven is None or driven is None or driven.track != self.driven.track:
+      return (self.pose, 0.0) if t - self.t < FORGET_POSE else None
+    distance = driven.distance - self.driven.distance
+    if distance > CARRY or t - self.t > CARRY_TIME:
+      return None
+    step = driven.place.seen_from(self.driven.place)
+    x, y, z, roll, pitch, yaw = self.pose
+    x, y = Place(x, y, yaw).at(step.x, step.y)
+    return np.array([x, y, z, roll, pitch, yaw + step.yaw]), distance
+
+
+def follow_motion(motion: Motion) -> None:
+  """Runs beside the looks, which take too long to add up a turn between them."""
+  sm = messaging.SubMaster(["carState", "deviceMotion"], poll="deviceMotion")
+  while True:
+    sm.update()
+    turning = sm["deviceMotion"].angularVelocityDevice
+    if sm.updated["deviceMotion"] and turning.valid and sm.alive["carState"]:
+      cs = sm["carState"]
+      backing = cs.gearShifter == car.CarState.GearShifter.reverse
+      motion.drive(time.monotonic(), 0.0 if cs.standstill else -cs.vEgo if backing else cs.vEgo, turning.z)
+
+
 class Eyes:
   """The two road cameras."""
 
@@ -123,13 +159,14 @@ class Eyes:
 
 
 class Parking:
-  def __init__(self, size: float):
+  def __init__(self, size: float, motion: Motion | None = None):
     self.size = size
+    self.motion = motion or Motion()
     self.driveway = load_driveway()
     self.asked: str | None = None
     self.looks: list[list[Picture]] = []
     self.note, self.noted_at = "", 0.0
-    self.poses: dict[str, tuple[float, np.ndarray]] = {}  # the last from each spot, and when
+    self.fixes: dict[str, Fix] = {}  # the last from each spot
 
   @staticmethod
   def cameras(sm) -> dict[str, Camera] | None:
@@ -173,7 +210,7 @@ class Parking:
       cloudlog.exception("parkingd: could not save")
       self.tell("failed", now)
       return
-    self.driveway, self.poses = driveway, {}
+    self.driveway, self.fixes = driveway, {}
     self.tell("removed", now)
 
   def should_look(self, sm, now: float) -> bool:
@@ -201,16 +238,16 @@ class Parking:
         if len(self.looks) >= LOOKS_TO_SAVE:
           self._learn(self.asked, cameras, self.position(sm, now), now)
 
-    sightings, marks = {}, []
+    sightings, marks, poses = {}, [], {}
     if cameras is not None:
       sights = [(cameras[name], tags) for name, tags in pictures if name in cameras]
       for name, spot in self.driveway.spots.items():
-        pose = self._find(name, spot, sights, taken)
-        if pose is not None:
-          self.poses[name] = taken, pose
-          x, y, z, roll, pitch, yaw = (float(v) for v in pose)
-          sightings[name] = Sighting(Place(x, y, yaw), (z, roll, pitch))
-      marks = self._marks(sights, {name: self.poses[name][1] for name in sightings})
+        found = self._find(name, spot, sights, taken)
+        if found is not None:
+          poses[name], carried = found
+          x, y, z, roll, pitch, yaw = (float(v) for v in poses[name])
+          sightings[name] = Sighting(Place(x, y, yaw), (z, roll, pitch), carried)
+      marks = self._marks(sights, poses)
     return self.status(taken, sightings, marks)
 
   def _marks(self, sights: list[Sight], poses: dict[str, np.ndarray]) -> list[Mark]:
@@ -229,16 +266,26 @@ class Parking:
     saved = {code for spot in self.driveway.spots.values() for code in spot.markers}
     return [Mark(code, np.round((known | seen)[code], 3).tolist(), code in seen, code in saved) for code in sorted(known | seen)]
 
-  def _find(self, name: str, spot: Spot, sights: list[Sight], taken: float) -> np.ndarray | None:
+  def _find(self, name: str, spot: Spot, sights: list[Sight], taken: float) -> tuple[np.ndarray, float] | None:
+    """The car's pose from a spot, and the meters driven since a marker placed it."""
+    codes = {code for _, tags in sights for code in tags}
     # the markers around the spot itself are the exact ones: two of them do without the rest
-    enough = len({code for _, tags in sights for code in tags if code in spot.near}) >= 2
-    markers = spot.near if enough else spot.markers
-    at, last = self.poses.get(name, (0.0, None))
-    if last is not None and taken - at < FORGET_POSE:
-      pose = find_pose(sights, markers, last)
-      if pose is not None:
-        return pose
-    return find_pose(sights, markers)  # the last one may have been a mistake
+    markers = spot.near if len(codes & spot.near.keys()) >= 2 else spot.markers
+    driven = self.motion.at(taken)
+    carried = self.fixes[name].now(taken, driven) if name in self.fixes else None
+    pose = None
+    if len(codes & markers.keys()) >= 2 or carried is None:
+      pose = find_pose(sights, markers)  # without the last one, which may have been a mistake
+    if pose is None and carried is not None:
+      # from afar a marker can look the same facing two ways: the one that fits how the car got here
+      expected, distance = carried
+      pose = find_pose(sights, markers, expected)
+      if pose is not None and (np.hypot(*(pose - expected)[:2]) > 0.5 + 0.1 * distance or abs(pose[5] - expected[5]) > np.radians(8)):
+        pose = None
+    if pose is None:
+      return carried
+    self.fixes[name] = Fix(taken, pose, driven)
+    return pose, 0.0
 
   def status(self, t: float, sightings: dict[str, Sighting] | None = None, marks: list[Mark] | None = None) -> Status:
     return Status(t, sightings or {}, {name: len(spot.markers) for name, spot in self.driveway.spots.items()}, self.driveway.forks(),
@@ -249,7 +296,7 @@ class Parking:
     driveway, note = learn(what, sights, self.driveway, self.size, home)
     if driveway is not None:
       save_driveway(driveway)
-      self.driveway, self.poses = driveway, {}
+      self.driveway, self.fixes = driveway, {}
     self.tell(note, now)
 
 
@@ -258,6 +305,7 @@ def main():
   set_core_affinity([0, 1, 2, 3])
   sm = messaging.SubMaster(SERVICES)
   parking = Parking(BIG_MARKER if Params().get_bool("ParkingBigMarkers") else SMALL_MARKER)
+  threading.Thread(target=follow_motion, args=(parking.motion,), daemon=True).start()
   eyes = Eyes()
   while True:
     start = time.monotonic()
