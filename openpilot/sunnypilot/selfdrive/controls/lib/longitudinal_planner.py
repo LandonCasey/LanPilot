@@ -13,12 +13,15 @@ from openpilot.cereal import messaging, custom
 from opendbc.car import structs
 from opendbc.car.interfaces import ACCEL_MAX
 from openpilot.common.constants import CV
+from openpilot.common.gps import get_gps_location_service
+from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.sunnypilot.lanpilot.turn_slow import TurnSlow
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_set_speed.approach import approach_accel
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_set_speed.controller import E2ESetSpeedController
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
@@ -61,6 +64,7 @@ class LongitudinalPlannerSP:
     self.events_sp = EventsSP()
     self.e2e_set_speed = E2ESetSpeedController()
     self.scc = make_smart_cruise_control(CP)
+    self.turn_slow = TurnSlow(CP, get_gps_location_service(Params()))
     self.CP = CP
     self.CP_SP = CP_SP
     self.resolver = SpeedLimitResolver(CP, CP_SP)
@@ -116,6 +120,9 @@ class LongitudinalPlannerSP:
     scc_actionable = self.CP.openpilotLongitudinalControl or icbm
     self.scc.update(sm, long_enabled and scc_actionable, long_override, v_ego, a_ego, v_cruise)
 
+    # the owner's saved turns share the map's place in the plan
+    self.turn_slow.update(sm, long_enabled, long_override, v_ego)
+
     # Speed Limit Resolver
     self.resolver.update(v_ego, sm)
 
@@ -132,7 +139,7 @@ class LongitudinalPlannerSP:
     targets = {
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),
       LongitudinalPlanSource.sccVision: (self.scc.vision.output_v_target, self.scc.vision.output_a_target),
-      LongitudinalPlanSource.sccMap: (self.scc.map.output_v_target, self.scc.map.output_a_target),
+      LongitudinalPlanSource.sccMap: (min(self.scc.map.output_v_target, self.turn_slow.v_target), self.scc.map.output_a_target),
       LongitudinalPlanSource.speedLimitAssist: (self.sla.output_v_target, self.sla.output_a_target),
     }
 
@@ -252,10 +259,10 @@ class LongitudinalPlannerSP:
     # Map Control
     sccMap = smartCruiseControl.map
     sccMap.state = self.scc.map.state
-    sccMap.vTarget = float(self.scc.map.output_v_target)
+    sccMap.vTarget = float(min(self.scc.map.output_v_target, self.turn_slow.v_target))
     sccMap.aTarget = float(self.scc.map.output_a_target)
-    sccMap.enabled = self.scc.map.is_enabled
-    sccMap.active = self.scc.map.is_active
+    sccMap.enabled = self.scc.map.is_enabled or self.turn_slow.active
+    sccMap.active = self.scc.map.is_active or self.turn_slow.active
 
     # Speed Limit
     speedLimit = longitudinalPlanSP.speedLimit

@@ -49,6 +49,9 @@ same frame as the button events and the setpoint writer. It reuses the upstream
   same limit is not a change: the session and its cap stay as they are.
 - `SpeedLimitAutoLower` (off by default): the set speed follows limits down and every rise is
   asked for, at any speed (`confirm_needed_for_change` is not consulted).
+  - `SpeedLimitAutoRaise` (on by default, and only with `SpeedLimitAutoLower`) follows rises too, as if `+` had
+    accepted them: a source has to read the higher limit for `RAISE_READ_PERIOD` (3 s), and it is announced.
+    Without it every rise prompts, as below. A dismiss still holds until the limit changes.
   - A lower limit activates from any state and is written into `v_cruise` (`_follow_down`), so
     no faster speed is left behind it: a prompt that is declined or times out, or a dismiss,
     leaves the car at the speed it was held at. 45 -> 55 prompts even if the driver set 70 first.

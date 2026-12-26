@@ -41,6 +41,9 @@ PRE_ACTIVE_GUARD_FRAMES = int(PRE_ACTIVE_GUARD_PERIOD / DT_CTRL)
 # moment can't pull the set speed down and leave it there
 LOWER_READ_PERIOD = 1.  # s
 LOWER_READ_FRAMES = int(LOWER_READ_PERIOD / DT_CTRL)
+# Speed Up Without Asking waits longer: a wrong limit, like the highway's on the road beside it, speeds the car up
+RAISE_READ_PERIOD = 3.  # s
+RAISE_READ_FRAMES = int(RAISE_READ_PERIOD / DT_CTRL)
 # Resolve a held prompt before cruise.py emits its first long-press repeat tick.
 LONG_PRESS_FRAMES = 50 - 1
 
@@ -80,6 +83,7 @@ class CruiseArbiter:
     self.enabled = False   # SpeedLimitMode == assist
     self.is_metric = False
     self.auto_lower = False  # follow lower limits without a prompt, and ask before every higher one
+    self.auto_raise = False  # with auto_lower: follow the higher ones too
 
     # longitudinalPlanSP updates these at the planning rate.
     self._speed_limit = 0.
@@ -92,6 +96,7 @@ class CruiseArbiter:
     self._held_reading = False  # the plan's limit is the car's, but the car doesn't read it right now (CarLimitHold, or an old plan)
     self._lower_conv = 0  # a lower limit that has not been read long enough yet
     self._lower_frames = 0
+    self._raising = False  # a higher limit was taken this frame, for the set speed to follow
     self._await_read = False  # engaged with only an old limit: it counts once it is read again
 
     self.long_enabled_prev = False
@@ -128,6 +133,7 @@ class CruiseArbiter:
     self.enabled = params.get("SpeedLimitMode", return_default=True) == Mode.assist
     self.is_metric = params.get_bool("IsMetric")
     self.auto_lower = params.get_bool("SpeedLimitAutoLower")
+    self.auto_raise = self.auto_lower and params.get_bool("SpeedLimitAutoRaise")
 
   def update_limit(self, LP_SP, car_limit: float | None = None):
     if not self.applicable:
@@ -141,17 +147,18 @@ class CruiseArbiter:
       self._take_limit()
 
   def _take_limit(self) -> None:
-    """The limit this frame works with. With auto_lower one that would pull the set speed down has to be
-    read for a while; until then the one before it stands. Any other only leads to a question."""
+    """The limit this frame works with. One that would move the set speed unasked has to be read for a
+    while; until then the one before it stands. Any other only leads to a question."""
     speed_limit, slf, has_limit = self._read_limit
     conv = round(slf * self._conv)
     new = not self._has_limit or conv != self._target_conv()
-    if self.auto_lower and has_limit and new and conv <= self._set_conv:
+    lowers = conv <= self._set_conv
+    if self.auto_lower and has_limit and new and (lowers or self.auto_raise):
       if conv != self._lower_conv or not self._read_now:
         self._lower_conv, self._lower_frames = conv, 0
       if not self._held_reading:
         self._lower_frames += 1
-      if self._lower_frames <= LOWER_READ_FRAMES:
+      if self._lower_frames <= (LOWER_READ_FRAMES if lowers else RAISE_READ_FRAMES):
         return
     self._lower_conv = self._lower_frames = 0
     self._speed_limit, self._slf, self._has_limit = speed_limit, slf, has_limit
@@ -221,6 +228,13 @@ class CruiseArbiter:
     self.adopted_this_frame = True
     return self.target_kph
 
+  def _follow_up(self, v_cruise_kph: float) -> float:
+    """The set speed goes up with a higher limit, as if the driver had accepted it."""
+    if not self._raising or self.target_kph <= v_cruise_kph:
+      return v_cruise_kph
+    self.adopted_this_frame = True
+    return self.target_kph
+
   @property
   def _dialing(self) -> bool:
     return self._driver_dial_timer > 0 or any(not p.released for p in self._press.values())
@@ -246,6 +260,10 @@ class CruiseArbiter:
       return
     if self._within_setpoint:
       self._activate(from_prompt=False)
+      return
+    if self.auto_raise and self._limit_is_read and self._v_cruise_kph not in (V_CRUISE_UNSET, -1):
+      self._raising = True
+      self._activate(from_prompt=True)  # announced: the speed moves
       return
     # Preserve an active session's cap while prompting. From idle, leave the cap unset to
     # avoid round-trip error that would incorrectly classify cruise as a limiter.
@@ -378,6 +396,7 @@ class CruiseArbiter:
     self._cluster_conv_prev = self._cluster_conv
     self._cluster_conv = round(v_cruise_cluster_kph * conv) if v_cruise_cluster_kph not in (V_CRUISE_UNSET, -1) else 0
     self.last_intent = CruiseIntent.none
+    self._raising = False
 
     if self.auto_lower:
       self._take_limit()
@@ -444,7 +463,7 @@ class CruiseArbiter:
             self._set_state(SessionState.inactive)
 
     if self.auto_lower:
-      v_cruise_kph = self._follow_down(v_cruise_kph)
+      v_cruise_kph = self._follow_up(self._follow_down(v_cruise_kph))
 
     # Prompts retain the previous cap; active sessions publish the current target.
     if self.state in ACTIVE_STATES:

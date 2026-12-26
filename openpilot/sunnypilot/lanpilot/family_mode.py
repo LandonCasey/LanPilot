@@ -26,6 +26,7 @@ HELD_OFF = (
   "GameController",
   "ParkingGuide",
   "PassPrompt",
+  "SlowForMyTurns",
   "SpeedLimitAutoLower",
 )
 # sunnypilot's own, but with the Jetson's receiver on (usb_gps.py) it would slow the car by that untested position.

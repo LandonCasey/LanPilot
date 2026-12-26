@@ -4,7 +4,7 @@ A private web app that shows the drives your comma recorded: where you went, how
 
 The comma sends finished drives to the app, and reads back your marks:
 
-- **Turns and stop signs** only show on its screen. They never steer, brake or set a speed. A turn's **Chime** box, off, leaves only the message.
+- **Turns and stop signs** only show on its screen. They never steer, stop the car or change the set speed. With **Slow for My Turns** on, the car slows for a turn you signal for, the way you drove it on your recorded drives and no faster than its saved speed. **Tune** on a turn shows those speeds, and lets you set the speed at the turn and how many feet before it the car is down to it. A turn's **Chime** box, off, leaves only the message.
 - **Speeds** count as the posted limit on that road, in place of OpenStreetMap's. Speed Limit on the comma decides what follows: a sign, a warning, or Assist. A wrong number becomes a wrong limit, so copy it from the sign.
   Tap the road wherever the sign changes to give each stretch its own limit. Tap a marked road and press **Edit** to move, add or remove its stretches later.
 - **School zones** make speed assist ignore the school speed outside the hours you enter.

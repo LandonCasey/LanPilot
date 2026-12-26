@@ -5,6 +5,7 @@ const MAX_TRACK_CHARS = 1_800_000; // a D1 row holds 2 MB
 const MAX_TURNS = 1000;
 const MAX_PATH = 2000;
 const MAX_WINDOWS = 6;
+const MAX_EARLY_FT = 300;
 const CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 const number = (x, min, max) => typeof x === "number" && x >= min && x <= max;
@@ -50,7 +51,9 @@ export function cleanMark(m) {
   }
   if (m.kind === "turn") {
     const ok = point(m.at) && number(m.hdg, 0, 360) && ["left", "right"].includes(m.dir) && ["boolean", "undefined"].includes(typeof m.chime);
-    return ok ? { ...common, at: m.at, hdg: m.hdg, dir: m.dir, chime: m.chime ?? true } : null;
+    if (!ok || !(m.early_ft === undefined || (Number.isInteger(m.early_ft) && number(m.early_ft, 0, MAX_EARLY_FT)))) return null;
+    // early_ft is only there once the turn was tuned
+    return { ...common, at: m.at, hdg: m.hdg, dir: m.dir, chime: m.chime ?? true, ...(m.early_ft === undefined ? {} : { early_ft: m.early_ft }) };
   }
   return null;
 }

@@ -13,7 +13,8 @@ LanPilot 2026-12-25
 LanPilot 2026-12-24
 ===================
 * New, and off until you turn them on
-  * Slow Without Asking: slows for limits, asks before speeding up.
+  * Slow Without Asking: slows for limits by itself.
+  * Slow for My Turns: slows as you did, with the signal on.
   * Ask to Pass: suggests passing a slower car on fast roads.
   * Parking Guide (experimental, display only).
   * Game Controller Steering: from the seat, at low speed.
@@ -27,6 +28,8 @@ LanPilot 2026-12-24
 * Turns and stop signs from the map app show while driving.
 * New chime for on-screen messages: two soft bamboo taps.
 * The chime can be turned off for single turns in the map app.
+* Speed Up Without Asking: on along with Slow Without Asking.
+* Map app: see your speeds at a turn, and tune how it is taken.
 * Speeds marked in the map app now count as speed limits.
 * The map app can split a road where the speed limit changes.
 * Map app: edit a marked road as a whole, and new blue colors.

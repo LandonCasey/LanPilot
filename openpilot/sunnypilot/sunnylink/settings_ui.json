@@ -1242,12 +1242,37 @@
                   "key": "SpeedLimitAutoLower",
                   "widget": "toggle",
                   "title": "Slow Without Asking",
-                  "description": "Assist lowers your set speed to a lower speed limit by itself, and asks before every higher one. Cruise up accepts, cruise down keeps your speed. Any other + or - press holds until the limit changes.",
+                  "description": "Assist lowers your set speed to a lower speed limit by itself. Any + or - press holds until the limit changes.",
                   "visibility": [
                     {
                       "type": "param",
                       "key": "SpeedLimitMode",
                       "equals": 3
+                    }
+                  ],
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FamilyMode",
+                      "equals": false
+                    }
+                  ]
+                },
+                {
+                  "key": "SpeedLimitAutoRaise",
+                  "widget": "toggle",
+                  "title": "Speed Up Without Asking",
+                  "description": "Assist also raises your set speed to a higher speed limit by itself, once it has read it for 3 seconds. Off, it asks first. Cruise up accepts, cruise down keeps your speed.",
+                  "visibility": [
+                    {
+                      "type": "param",
+                      "key": "SpeedLimitMode",
+                      "equals": 3
+                    },
+                    {
+                      "type": "param",
+                      "key": "SpeedLimitAutoLower",
+                      "equals": true
                     }
                   ],
                   "enablement": [
@@ -1532,6 +1557,26 @@
                       "equals": true
                     }
                   ]
+                }
+              ]
+            },
+            {
+              "key": "SlowForMyTurns",
+              "widget": "toggle",
+              "title": "Slow for My Turns",
+              "description": "With the turn signal on, slows for a turn saved in your map app the way you drove it before. It does not stop, so stop signs are yours. A turn counts once a recorded drive has it with your own foot on the brake.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "FamilyMode",
+                  "equals": false
                 }
               ]
             }

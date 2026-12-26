@@ -18,7 +18,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import pcm_machine_owns_sla
 from openpilot.sunnypilot.selfdrive.car.cruise_arbiter import CONFIRM_REACTION_FRAMES, DRIVER_DIAL_FRAMES, CruiseArbiter, \
-  LOWER_READ_FRAMES, PRE_ACTIVE_GUARD_PERIOD as ARBITER_PROMPT_PERIOD, DISABLED_GUARD_PERIOD as ARBITER_GUARD_PERIOD
+  LOWER_READ_FRAMES, RAISE_READ_FRAMES, PRE_ACTIVE_GUARD_PERIOD as ARBITER_PROMPT_PERIOD, DISABLED_GUARD_PERIOD as ARBITER_GUARD_PERIOD
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
 
 SpeedLimitAssistState = custom.LongitudinalPlanSP.SpeedLimit.AssistState
@@ -487,6 +487,57 @@ class TestCruiseArbiterNonPcm:
     self.press(ButtonType.accelCruise, 55, 65)
     assert self.arb.state == SpeedLimitAssistState.active
     assert (self.set_mph(), self.cap_mph()) == (65, 65)
+
+  # SpeedLimitAutoRaise
+
+  def rise_unasked(self, low, high):
+    self.auto(75)
+    self.arb.auto_raise = True
+    self.engage(75, low)
+    assert self.set_mph() == low
+
+  @pytest.mark.parametrize("low, high", [(30, 40), (45, 55), (55, 65)])
+  def test_auto_raise_follows_a_limit_up(self, low, high):
+    self.rise_unasked(low, high)
+    announced = self.arb.announce_counter
+    for _ in range(RAISE_READ_FRAMES):
+      self.frame(low, high)
+    assert self.set_mph() == low, "not read for long enough yet"
+    for _ in range(2):
+      self.frame(low, high)
+    assert self.arb.state == SpeedLimitAssistState.active
+    assert (self.set_mph(), self.cap_mph()) == (high, high)
+    assert self.arb.announce_counter == announced + 1
+
+  def test_auto_raise_ignores_a_misread_and_an_old_limit(self):
+    self.rise_unasked(35, 70)
+    for _ in range(RAISE_READ_FRAMES - 10):
+      self.frame(35, 70)
+    for _ in range(400):
+      self.frame(35, 35)
+    assert self.set_mph() == 35
+    self.stop_reading(70)
+    for _ in range(600):
+      self.frame(35, 70)
+    assert self.set_mph() == 35
+
+  @pytest.mark.parametrize("button", [ButtonType.accelCruise, ButtonType.decelCruise])
+  def test_auto_raise_leaves_the_drivers_own_speed(self, button):
+    self.rise_unasked(35, 35)
+    self.press(button, 35, 35)
+    mine = self.set_mph()
+    for _ in range(1000):
+      self.frame(mine, 35)
+    assert self.set_mph() == mine, "a press holds until the limit changes"
+    for _ in range(RAISE_READ_FRAMES + 2):
+      self.frame(mine, 45)
+    assert self.set_mph() == 45
+
+  def test_auto_raise_needs_auto_lower(self):
+    params = {"SpeedLimitAutoLower": False, "SpeedLimitAutoRaise": True, "IsMetric": False}
+    reader = type("P", (), {"get": lambda *a, **k: int(Mode.assist), "get_bool": lambda _, key: params[key]})()
+    self.arb.read_params(reader)
+    assert not self.arb.auto_raise
 
   def test_auto_lower_down_denies_without_a_step(self):
     self.rise(55, 65)

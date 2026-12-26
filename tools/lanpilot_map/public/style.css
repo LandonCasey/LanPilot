@@ -169,6 +169,23 @@ input:not([type=checkbox]) { width: 100%; min-height: 46px; padding: 0 12px; bor
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
 .check input { width: 22px; height: 22px; accent-color: var(--accent); }
 
+/* a turn's speeds: blue is what was driven, orange what the car will do */
+#tuner { --drove: light-dark(#0076bd, #1f9bdd); --plan: light-dark(#d35f00, #e06a10); display: grid; gap: 8px; }
+#tuner .quiet { margin: 0; }
+#tuner-figure { margin: 0; }
+#tuner-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 14px; }
+#tuner-legend li { display: flex; align-items: center; gap: 6px; }
+#tuner-legend .swatch { height: 3px; outline: 0; background: var(--drove); }
+#tuner-legend .plan { height: 5px; background: var(--plan); }
+#tuner-chart { display: block; width: 100%; touch-action: pan-y; cursor: crosshair; }
+#tuner-chart text { fill: var(--quiet); font-size: 12px; }
+#tuner-chart .grid { stroke: var(--line); }
+#tuner-chart .drove { fill: none; stroke: var(--drove); stroke-width: 1.5; opacity: .75; }
+#tuner-chart .plan { fill: none; stroke: var(--plan); stroke-width: 3; stroke-linejoin: round; }
+#tuner-chart .turn, #tuner-chart .cross { stroke: var(--ink); }
+#tuner-chart .turn { stroke-dasharray: 3 3; }
+#tuner-readout { min-height: 1.45em; font-size: 15px; }
+
 #toast { position: fixed; z-index: 2000; inset: auto 16px 24px; margin: 0 auto; width: fit-content; padding: 12px 16px; border-radius: 12px; background: #04263b; color: #fff; }
 
 @media (min-width: 760px) {
