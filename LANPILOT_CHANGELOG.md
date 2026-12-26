@@ -5,6 +5,7 @@ LanPilot 2026-12-26
 * Parking Guide: remove a saved spot, and see marker counts.
 * Parking Guide: outlines each marker it reads, with its number.
 * Parking Guide: keeps guiding when the markers go out of view.
+* Parking Guide: small or far markers are saved too.
 
 LanPilot 2026-12-25
 ===================

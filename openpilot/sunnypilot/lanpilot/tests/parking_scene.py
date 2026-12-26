@@ -31,14 +31,14 @@ def seen_from(pose, points: np.ndarray) -> np.ndarray:
   return (points - np.asarray(pose[:3])) @ rot_from_euler(pose[3:])
 
 
-def render(name: str, pose, markers=MARKERS, seed: int = 0) -> np.ndarray:
+def render(name: str, pose, markers=MARKERS, seed: int = 0, size: float = SIZE) -> np.ndarray:
   """One camera's picture, with the car at a pose (as in pose.py)."""
   config, cam, rng = getattr(CONFIG, name), camera(name), np.random.default_rng(seed)
   w, h = config.size
   coarse = rng.uniform(20, 200, (h // 32 + 2, w // 32 + 2))
   image = np.kron(coarse, np.ones((32, 32)))[:h, :w]
   for code, where in sorted(markers.items(), key=lambda m: -m[1][0]):
-    corners = seen_from(pose, corners_of(*where))
+    corners = seen_from(pose, corners_of(*where, size))
     if (corners[:, 0] < 0.3).any():
       continue
     # cells to pixels: a flat marker's plane through the camera

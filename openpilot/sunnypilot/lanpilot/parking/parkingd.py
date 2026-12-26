@@ -26,7 +26,7 @@ from openpilot.common.transformations.orientation import rot_from_euler
 from openpilot.sunnypilot.lanpilot.parking.board import Mark, Sighting, Status, take_ask, write_status
 from openpilot.sunnypilot.lanpilot.parking.guide import Place
 from openpilot.sunnypilot.lanpilot.parking.motion import Driven, Motion
-from openpilot.sunnypilot.lanpilot.parking.pose import Camera, Sight, find_pose, locate_marker, ray, rough_distance
+from openpilot.sunnypilot.lanpilot.parking.pose import Camera, Sight, facing, find_pose, locate_marker, ray, rough_distance
 from openpilot.sunnypilot.lanpilot.parking.spot import NAMES, Driveway, Markers, Spot, load_driveway, save_driveway
 from openpilot.sunnypilot.lanpilot.parking.tags import find_tags
 
@@ -78,8 +78,11 @@ def learn(what: str, sights: list[Sight], driveway: Driveway, size: float, home:
     return None, "no_markers"
   if what in NAMES:
     markers = locate_new(sights, {}, size, np.zeros(6))
+    # it must be enough to find the way back
+    if not any(len(corners) == 4 for corners in markers.values()) and find_pose(sights, markers) is None:
+      return None, "unclear"
     # the old stop point was measured from the old spot
-    return (replace(driveway.having(what, Spot(markers)), home=home or driveway.home), "saved") if markers else (None, "unclear")
+    return replace(driveway.having(what, Spot(markers)), home=home or driveway.home), "saved"
 
   if not driveway.spots:
     return None, "no_spot"
@@ -262,7 +265,8 @@ class Parking:
       for name, pose in poses.items():
         spot = self.driveway.spots[name]
         for code, corners in (spot.near if exact else spot.far).items():
-          known[code] = (corners - pose[:3]) @ rot_from_euler(pose[3:])
+          around = (corners - pose[:3]) @ rot_from_euler(pose[3:])
+          known[code] = around if len(around) == 4 else around + facing(self.size)
     saved = {code for spot in self.driveway.spots.values() for code in spot.markers}
     return [Mark(code, np.round((known | seen)[code], 3).tolist(), code in seen, code in saved) for code in sorted(known | seen)]
 
