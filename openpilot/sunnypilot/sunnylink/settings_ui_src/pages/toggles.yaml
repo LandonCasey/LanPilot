@@ -81,7 +81,7 @@ sections:
     widget: toggle
     title: Jetson GPS Receiver
     description: Uses a GPS receiver plugged into the Jetson, and falls back to the comma's own. Needs both on the same
-      Wi-Fi. Applies the next time the car starts.
+      Wi-Fi, or a Jetlink that sends GPS over its cable. Applies the next time the car starts.
   - key: UsbGpsDistance
     widget: option
     title: GPS Receiver Distance

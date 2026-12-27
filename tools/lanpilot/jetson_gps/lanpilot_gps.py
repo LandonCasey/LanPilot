@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-Reads a u-blox USB GPS receiver on the Jetson and sends its positions to the comma over Wi-Fi.
+Reads a u-blox USB GPS receiver on the Jetson and sends its positions to the comma, over Wi-Fi and Jetlink's cable.
 
-Runs as the lanpilot-gps service, which install.sh sets up. It shares nothing with Jetlink: not its USB cable, its
-process or its files. Until the comma answers, the Jetson only announces itself on the network. Positions go to the
-comma's address alone. The comma's side is openpilot/sunnypilot/lanpilot/usb_gps.py.
+Runs as the lanpilot-gps service, which install.sh sets up. For the cable it leaves its newest message in a file that
+Jetlink's server adds to its telemetry, if it's a version that does; it never touches Jetlink or the cable itself.
+Over Wi-Fi the Jetson only announces itself until the comma answers, and positions go to the comma's address alone.
+The comma's side is openpilot/sunnypilot/lanpilot/usb_gps.py.
 
 Python's standard library only, so there is nothing to install beside it.
 """
@@ -13,6 +14,7 @@ import fcntl
 import glob
 import hashlib
 import hmac
+import json
 import logging
 import os
 import secrets
@@ -164,9 +166,10 @@ def broadcast_addresses(sock: socket.socket) -> list:
 
 
 class Sender:
-  def __init__(self, key: bytes, port=None, comma=None):
+  def __init__(self, key: bytes, port=None, comma=None, cable_file=None):
     self.key = key
     self.fixed_port, self.fixed_comma = port, comma
+    self.cable_file = cable_file
     self.session = secrets.randbits(32)
     self.seq = 0
     self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -206,6 +209,11 @@ class Sender:
     log.warning("lost the receiver: %s", why)
     os.close(self.receiver)
     self.receiver = None
+    if self.cable_file is not None:
+      try:
+        self.cable_file.unlink()
+      except OSError:
+        pass
 
   def _set_up(self, now: float) -> None:
     self.reported_t = now
@@ -257,10 +265,21 @@ class Sender:
       pass
 
   def _send_fix(self, message: bytes, read_at: float) -> None:
-    if self.comma is None:
-      return
     self.seq += 1
-    self._send(FIX.pack(FIX_MAGIC, self.session, self.seq, read_at) + message, self.comma)
+    data = FIX.pack(FIX_MAGIC, self.session, self.seq, read_at) + message
+    if self.cable_file is not None:
+      self._leave_for_jetlink(sign(self.key, data))
+    if self.comma is not None:
+      self._send(data, self.comma)
+
+  def _leave_for_jetlink(self, packet: bytes) -> None:
+    partial = self.cable_file.with_suffix(".tmp")
+    try:
+      partial.write_text(json.dumps({"gps": packet.hex()}))
+      partial.replace(self.cable_file)  # so Jetlink never reads half of one
+    except OSError as e:
+      log.warning("no positions over Jetlink's cable: %s", e)
+      self.cable_file = None
 
   def _announce(self, now: float) -> None:
     self.beacon_t = now
@@ -316,10 +335,11 @@ def main() -> None:
   parser.add_argument("--key-file", required=True, type=Path, help="the key shared with the comma")
   parser.add_argument("--port", help="the receiver's serial port, if it isn't found by itself")
   parser.add_argument("--comma", help="the comma's IP address, if the network blocks broadcasts")
+  parser.add_argument("--cable-file", type=Path, help="where Jetlink's server looks for what to send down its cable")
   args = parser.parse_args()
   logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-  sender = Sender(args.key_file.read_text().strip().encode(), args.port, args.comma)
+  sender = Sender(args.key_file.read_text().strip().encode(), args.port, args.comma, args.cable_file)
   while True:
     sender.step()
 

@@ -57,12 +57,13 @@ Description=Sends the USB GPS receiver's positions to the comma
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=/usr/bin/python3 -u $PROGRAM --key-file \${CREDENTIALS_DIRECTORY}/key \$LANPILOT_GPS_OPTIONS
+ExecStart=/usr/bin/python3 -u $PROGRAM --key-file \${CREDENTIALS_DIRECTORY}/key --cable-file /run/jetlink-extra/state.json \$LANPILOT_GPS_OPTIONS
 EnvironmentFile=$OPTIONS
 LoadCredential=key:$KEY
 Restart=always
 RestartSec=2
 DynamicUser=yes
+RuntimeDirectory=jetlink-extra
 SupplementaryGroups=dialout
 Nice=19
 CPUWeight=1

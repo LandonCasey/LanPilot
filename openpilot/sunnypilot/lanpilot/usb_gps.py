@@ -2,9 +2,10 @@
 """
 A USB GPS receiver on the Jetson, for a device whose own GPS is drowned out.
 
-The Jetson runs tools/lanpilot/jetson_gps/lanpilot_gps.py. It finds this device over the Wi-Fi network they share,
-because Jetlink's USB cable carries nothing but the driving model. Each fix arrives as the receiver's own NAV-PVT
-message and is published as gpsLocationExternal, which gps_fuser prefers over gpsLocation while it has a fix.
+The Jetson runs tools/lanpilot/jetson_gps/lanpilot_gps.py. It finds this device over the Wi-Fi network they share, and
+where Jetlink's server supports it, the same messages also come down Jetlink's USB cable (jetlink_gps.py). Whichever
+gets here first counts. Each fix is the receiver's own NAV-PVT message and is published as gpsLocationExternal, which
+gps_fuser prefers over gpsLocation while it has a fix.
 
 Over SSH, with the car off:
   python -m openpilot.sunnypilot.lanpilot.usb_gps pair KEY   the key install.sh printed on the Jetson; turns it on
@@ -25,10 +26,10 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.lanpilot.drive_log import lanpilot_root
+from openpilot.sunnypilot.lanpilot.jetlink_gps import PORT
 from openpilot.system.ubloxd.ubloxd import UbloxMsgParser
 
 # The wire format, as in lanpilot_gps.py. Every message ends with a MAC made with the shared key.
-PORT = 5610
 BEACON = struct.Struct("<4sII?")  # BEACON_MAGIC, session, seq, whether a receiver is plugged in
 HELLO = struct.Struct("<4sII")  # HELLO_MAGIC, then the session and seq it answers
 FIX = struct.Struct("<4sIId")  # FIX_MAGIC, session, seq, Jetson clock when the receiver's message was read; then that message
@@ -39,6 +40,7 @@ NAV_PVT_SIZE = 100
 
 HELLO_PERIOD = 1.0  # s
 MAX_DELAY = 1.0  # s; an older fix is dropped
+CABLE_DELAY = 0.15  # s; Jetlink hands out the sample before its newest, so a message takes 0.1 to 0.2 s down its cable
 DELAY_WINDOW = 30.0  # s
 
 KEY_PATTERN = re.compile(r"[a-z2-7]{26}")  # 128 bits in base32
@@ -95,7 +97,7 @@ class JetsonGps:
     self._hello_t = -math.inf
     self._last_fix_ms = 0
 
-  def handle(self, packet: bytes, now: float) -> tuple[bytes | None, Any]:
+  def handle(self, packet: bytes, now: float, over_cable: bool = False) -> tuple[bytes | None, Any]:
     """The reply to send back and the gpsLocationExternal message to publish, each None if there is none."""
     data = verify(self.key, packet)
     if data is None:
@@ -105,7 +107,9 @@ class JetsonGps:
       return self._hello(session, seq, now), None
     if data[:4] == FIX_MAGIC and len(data) == FIX.size + NAV_PVT_SIZE:
       _, session, seq, read_at = FIX.unpack_from(data)
-      msg = self._fix(session, seq, read_at, data[FIX.size:], now)
+      msg = self._fix(session, seq, read_at, data[FIX.size:], now - CABLE_DELAY if over_cable else now)
+      if over_cable:  # nobody there to hear a reply
+        return None, msg
       return self._hello(session, seq, now) if msg is not None else None, msg
     return None, None
 
@@ -153,7 +157,7 @@ def receive(sock: socket.socket, jetson: JetsonGps):
     packet, address = sock.recvfrom(2048)
   except OSError:  # nothing came, or the network went away
     return None
-  reply, msg = jetson.handle(packet, time.monotonic())
+  reply, msg = jetson.handle(packet, time.monotonic(), over_cable=address[0] == "127.0.0.1")
   if reply is not None:
     try:
       sock.sendto(reply, address)
