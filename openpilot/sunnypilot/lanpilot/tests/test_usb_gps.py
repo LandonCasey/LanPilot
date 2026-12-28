@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import math
 import os
 import pty
@@ -20,6 +21,7 @@ import pytest
 import openpilot.cereal.messaging as messaging
 from openpilot.common.basedir import BASEDIR
 from openpilot.sunnypilot.lanpilot import usb_gps
+from openpilot.sunnypilot.lanpilot.jetlink_gps import JetlinkGps
 from openpilot.sunnypilot.lanpilot.usb_gps import DelayMeter, JetsonGps
 
 PROGRAM = Path(BASEDIR) / "tools/lanpilot/jetson_gps/lanpilot_gps.py"
@@ -285,6 +287,76 @@ class TestSender:
     assert jetson_side.find_receiver() == "/dev/ttyACM1"
     monkeypatch.setattr(jetson_side.glob, "glob", lambda _: ports[:1])
     assert jetson_side.find_receiver() is None
+
+
+class TestCable:
+  """Positions that come down Jetlink's cable, in the telemetry its server sends with the driving model's output."""
+
+  @staticmethod
+  def model(packet: bytes | None) -> Any:
+    state = {"temp_c": 50.0} | ({} if packet is None else {"extra": {"gps": packet.hex()}})
+    return SimpleNamespace(client=SimpleNamespace(last_state=state))
+
+  @pytest.fixture
+  def listening(self, monkeypatch):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+      sock.bind(("127.0.0.1", 0))
+      sock.settimeout(0.1)
+      monkeypatch.setattr("openpilot.sunnypilot.lanpilot.jetlink_gps.PORT", sock.getsockname()[1])
+      yield sock
+
+  def test_the_jetson_leaves_whole_messages_and_cleans_up(self, receiver, tmp_path):
+    path = tmp_path / "state.json"
+    sender = jetson_side.Sender(KEY.encode(), receiver.port, "127.0.0.1", path)
+    found = set()
+    end = time.monotonic() + 2.0
+    while time.monotonic() < end:
+      sender.step(0.05)
+      if path.exists():
+        text = path.read_text()
+        assert len(text) < 1024  # all Jetlink takes
+        found.add(json.loads(text)["gps"])
+    assert sender.comma is None and len(found) > 5
+    assert JetsonGps(KEY.encode()).handle(bytes.fromhex(found.pop()), 50.0, over_cable=True)[1] is not None
+    sender._close("test")
+    assert not path.exists()
+    sender.close()
+
+  def test_a_new_message_is_passed_on_once(self, listening):
+    cable = JetlinkGps(True)
+    old, new = fix_packet(seq=1), fix_packet(seq=2, second=1)
+    for packet in (old, old, None, new, new):  # the first could be from any time
+      cable.relay(self.model(packet))
+    assert listening.recv(2048) == new
+    with pytest.raises(TimeoutError):
+      listening.recv(2048)
+
+  @pytest.mark.parametrize("state", [None, {}, {"extra": None}, {"extra": []}, {"extra": {"gps": 5}}, {"extra": {"gps": "zz"}}])
+  def test_modeld_is_never_disturbed(self, listening, state):
+    cable = JetlinkGps(True)
+    for model in (SimpleNamespace(), SimpleNamespace(client=None), SimpleNamespace(client=SimpleNamespace(last_state=state))):
+      cable.relay(self.model(fix_packet()))
+      cable.relay(model)
+      cable.relay(model)
+    with pytest.raises(TimeoutError):
+      listening.recv(2048)
+
+  def test_telemetry_is_asked_for_on_every_second_frame_of_the_jetson(self):
+    cable = JetlinkGps(True)
+    assert [cable.ask(self.model(None)) is not None for _ in range(4)] == [False, True, False, True]
+    assert all(cable.ask(SimpleNamespace(client=None)) is None for _ in range(4))
+    off = JetlinkGps(False)
+    assert all(off.ask(self.model(None)) is None for _ in range(4))
+
+  def test_the_cable_and_wifi_are_one_stream(self):
+    jetson = JetsonGps(KEY.encode())
+    for i in range(20):  # the same messages both ways, the cable's later
+      packet, sent = fix_packet(seq=i, read_at=100 + i / 10, second=i), 50 + i / 10
+      assert jetson.handle(packet, sent)[1] is not None
+      assert jetson.handle(packet, sent + usb_gps.CABLE_DELAY, over_cable=True) == (None, None)
+    # Wi-Fi drops out: the time measured stays right
+    reply, msg = jetson.handle(fix_packet(seq=20, read_at=102.0, second=20), 52.0 + usb_gps.CABLE_DELAY, over_cable=True)
+    assert reply is None and msg.logMonoTime * 1e-9 == pytest.approx(52.0, abs=1e-3)
 
 
 def test_key_from_the_installer_is_accepted():

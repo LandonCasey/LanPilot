@@ -63,7 +63,8 @@ class OSMLayout(Widget):
 
     self._usb_gps = toggle_item_sp(tr("Jetson GPS Receiver"),
                                    tr("Uses a GPS receiver plugged into the Jetson for the map, turn names and recorded drives, and falls back "
-                                      + "to this device's own GPS. It never sets your speed. Needs the Jetson and this device on the same Wi-Fi. "
+                                      + "to this device's own GPS. It never sets your speed. Needs the Jetson and this device on the same Wi-Fi, "
+                                      + "or a Jetlink that sends GPS over its cable. "
                                       + "Applies the next time the car starts."),
                                    param="UsbGps")
     self._usb_gps_distance = option_item_sp(tr("GPS Receiver Distance"), "UsbGpsDistance", 0, 15,

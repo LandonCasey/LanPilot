@@ -4,14 +4,18 @@ A u-blox USB receiver plugged into the Jetson gives the comma its position when 
 satellites, which Jetlink's USB 3 cable can cause. Written for the Waveshare UBX-M9140.
 
 **What uses it:** recorded drives, the map app, turn names and stop signs on the screen, and the satellite icon. If the
-receiver, the Jetson or the Wi-Fi drops out, the comma goes back to its own GPS after 2 seconds.
+receiver, the Jetson or its connection drops out, the comma goes back to its own GPS after 2 seconds.
 
 **What doesn't:** nothing here steers, brakes or sets a speed. Map speed limits and Slow for Curves: Map can, so they still
 need the comma's own GPS to have a position.
 
-**How it gets there:** over Wi-Fi. Jetlink's cable carries only the driving model, so the Jetson and the comma have to be on
-the same network in the car, such as a phone hotspot. Positions go only to the comma, and each one is checked with a key.
-They aren't encrypted beyond the Wi-Fi's own encryption.
+**How it gets there:** two ways, and the comma uses whichever arrives first.
+
+- **Wi-Fi.** The Jetson and the comma have to be on the same network in the car, such as a phone hotspot. Positions go only
+  to the comma, and each one is checked with a key. They aren't encrypted beyond the Wi-Fi's own encryption.
+- **Jetlink's USB cable**, with no Wi-Fi at all. This needs a Jetlink server that adds `/run/jetlink-extra/state.json` to its
+  telemetry. No released Jetlink does yet. It works only while the Jetson is running the driving model, about 5 times a
+  second. The first time, with the car parked, watch that the big model stays on as it does without the receiver.
 
 ## Set it up
 
@@ -22,7 +26,8 @@ They aren't encrypted beyond the Wi-Fi's own encryption.
    ```
 3. On the comma over SSH, with the car off, run the command the installer printed. It ends in `usb_gps pair` and a key.
 4. In **Settings > OSM**, set **GPS Receiver Distance** to how far the receiver sits behind the comma.
-5. With both on the car's Wi-Fi and the car off, run this on the comma:
+5. With both on the same Wi-Fi and the car off, run this on the comma. It checks Wi-Fi only: for the cable, start the car and
+   look at the satellite icon.
    ```bash
    cd /data/openpilot && python -m openpilot.sunnypilot.lanpilot.usb_gps check
    ```

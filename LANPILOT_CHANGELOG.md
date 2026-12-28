@@ -1,3 +1,8 @@
+LanPilot 2026-12-27
+===================
+* The Jetson's GPS receiver can use the Jetlink cable.
+  It needs a Jetlink update that isn't out yet.
+
 LanPilot 2026-12-26
 ===================
 * LanPilot's settings can be changed from your phone.
