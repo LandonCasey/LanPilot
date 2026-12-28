@@ -18,7 +18,7 @@ from openpilot.sunnypilot.lanpilot.parking.guide import (
 )
 from openpilot.sunnypilot.lanpilot.parking.parkingd import LOOKS_TO_SAVE, Parking
 from openpilot.sunnypilot.lanpilot.parking.motion import Motion
-from openpilot.sunnypilot.lanpilot.parking.pose import find_pose, locate_marker
+from openpilot.sunnypilot.lanpilot.parking.pose import Where, find_pose, locate_marker, upright
 from openpilot.sunnypilot.lanpilot.parking.record import KEEP, LONGEST, Recorder, folder, summary
 from openpilot.sunnypilot.lanpilot.parking.spot import Driveway, Spot, load_driveway, save_driveway
 from openpilot.sunnypilot.lanpilot.parking.tags import _TURNED, CODES, draw_tag, find_tags
@@ -85,7 +85,7 @@ class TestTags:
 class TestPose:
   @pytest.mark.parametrize("pose", [pose_at(0, 0, 0), pose_at(-6, 0.8, -7), pose_at(-9, -1.5, 9, z=0.08, pitch_deg=1.5), pose_at(-3, 0.3, 4)])
   def test_the_car_is_found_from_noisy_corners(self, pose):
-    found = find_pose(exact_sights(pose, noise=0.3), KNOWN)
+    found = find_pose(exact_sights(pose, noise=0.3), KNOWN).pose
     assert found[:2] == pytest.approx(pose[:2], abs=0.12)
     assert found[5] == pytest.approx(pose[5], abs=math.radians(1.0))
 
@@ -106,19 +106,30 @@ class TestPose:
     sights = exact_sights(pose_at(0, 0, 0), noise=0.3)
     small = [(cam, {code: tags[code].mean(axis=0) + (tags[code] - tags[code].mean(axis=0)) * 0.3 for code in tags}) for cam, tags in sights]
     where = {code: locate_marker(small[1:], code, SIZE * 0.3, np.zeros(6)) for code in KNOWN}
-    assert any(len(w) == 1 for w in where.values())
+    assert any(len(w) == 2 for w in where.values())
     for code, w in where.items():
       assert w.mean(axis=0) == pytest.approx(KNOWN[code].mean(axis=0), abs=0.25)
 
-  def test_centers_help_but_do_not_stand_alone(self):
-    pose = pose_at(-6, 0.8, -7)
-    centers = {code: corners.mean(axis=0)[None] for code, corners in KNOWN.items()}
-    found = find_pose(exact_sights(pose, noise=0.3), {**centers, 0: KNOWN[0]})
-    assert found[:2] == pytest.approx(pose[:2], abs=0.15)
-    assert found[5] == pytest.approx(pose[5], abs=math.radians(1.5))
-    two = exact_sights(pose, codes=(0, 1))
-    assert find_pose(two, centers) is None
-    assert find_pose(two, centers, pose) is None
+  def test_middle_lines_are_enough_from_two_places(self):
+    pose = pose_at(-4, 0.8, -7)
+    lines = {code: corners.mean(axis=0) + np.array([(0, 0, -SIZE / 2), (0, 0, SIZE / 2)]) for code, corners in KNOWN.items()}
+    found = find_pose(exact_sights(pose, noise=0.3), lines).pose
+    assert found[:2] == pytest.approx(pose[:2], abs=0.2)
+    assert found[5] == pytest.approx(pose[5], abs=math.radians(2))
+    one = exact_sights(pose, codes=(0,))
+    assert find_pose(one, lines) is None  # the car could be anywhere around it
+    off = pose + (0.3, 0.2, 0.0, 0.0, 0.0, math.radians(2))
+    helped = find_pose(one, lines, Where(off, np.diag([0.1, 0.1, 1e-3, 1e-4, 1e-4, 2e-3])))
+    assert np.hypot(*(helped.pose - pose)[:2]) < 0.6 * np.hypot(0.3, 0.2)
+    far_off = Where(off + (3.0, 0, 0, 0, 0, 0), np.diag([0.01, 0.01, 1e-3, 1e-4, 1e-4, 1e-4]))
+    assert find_pose(one, lines, far_off) is None
+
+  @pytest.mark.parametrize("turns", range(4))
+  def test_a_marker_hung_any_way_up_has_the_same_middle_line(self, turns):
+    cam = camera("narrow_road")
+    pixels = np.roll(cam.project(KNOWN[2]), turns, axis=0)
+    center = KNOWN[2].mean(axis=0)
+    assert upright(pixels) == pytest.approx(cam.project(center + np.array([(0, 0, -SIZE / 2), (0, 0, SIZE / 2)])), abs=0.1)
 
 
 class TestGuide:
@@ -215,6 +226,10 @@ class TestDriveway:
     assert kept.spots["carport"].markers[1] == pytest.approx(KNOWN[1], abs=1e-3)
     assert list(kept.spots["house"].near) == [2]
     assert stat.S_IMODE(spot.spot_path().stat().st_mode) == 0o600
+
+  def test_a_center_saved_before_becomes_a_middle_line(self, files):
+    save_driveway(Driveway({"house": Spot({0: np.array([[3.0, -2.0, 0.1]])})}))
+    assert load_driveway(0.2).spots["house"].near[0] == pytest.approx(np.array([[3.0, -2.0, 0.0], [3.0, -2.0, 0.2]]))
 
   @pytest.mark.parametrize("text", [
     "", "[]", "{}", '{"spots": 3, "home": null}', '{"spots": {}, "home": [1]}', '{"spots": {"house": {"near": {}, "far": {}, "fork": null}}, "home": null}',
@@ -366,8 +381,9 @@ class TestParking:
       status = parking.update(FakeMaster(), 100.0, pictures(pose_at(0, 0, 0), i % 3), 100.0)
     assert (status.note, status.saved) == ("saved", {"house": 4})
     parking = Parking(size)  # another day
-    assert any(len(corners) == 1 for corners in parking.driveway.spots["house"].near.values())
-    place = parking.update(FakeMaster(speed=1.5), 200.0, pictures(pose_at(-4, 0.2, 2), 7), 200.0)
+    assert any(len(corners) == 2 for corners in parking.driveway.spots["house"].near.values())
+    for i in range(5):
+      place = parking.update(FakeMaster(), 200.0 + i / 2, pictures(pose_at(-4, 0.2, 2), 7 + i), 200.0 + i / 2)
     assert all(m.saved and len(m.corners) == 4 for m in place.marks)
     assert place.sightings["house"].place.x == pytest.approx(-4, abs=0.2)
     assert place.sightings["house"].place.y == pytest.approx(0.2, abs=0.2)
@@ -490,7 +506,9 @@ class TestParking:
     parking.request("record", 105.0)
     parking.recorder.save_ended(105.0)
     assert parking.status(105.0).recording == "saved"
-    spotted, = json.loads(next(folder().iterdir()).read_text())["spotted"]
+    way = json.loads(next(folder().iterdir()).read_text())
+    assert ["narrow_road", 0] in [r[1:3] for r in way["read"]] and any(" n0:" in line for line in summary(way))
+    spotted, = way["spotted"]
     assert spotted[:2] == [1.0, "carport"] and spotted[2] == pytest.approx(-3, abs=0.15)
 
   def test_why_it_could_not_save(self, files):
