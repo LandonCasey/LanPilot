@@ -130,8 +130,8 @@ sections:
       label: 2 m
   - key: HomeShowActiveModel
     widget: toggle
-    title: Show Driving Model on Home Screen
-    description: Name the active driving model on the offroad home screen.
+    title: Show Driving Model on Screen
+    description: Name the active driving model on the home screen and, on a comma 3X, at the top right while driving.
   - key: ScreenSaverEnabled
     widget: toggle
     title: Screen Saver

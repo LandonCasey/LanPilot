@@ -1,3 +1,8 @@
+LanPilot 2026-12-30
+===================
+* See which driving model is running, at the top right.
+  Turn on Display > Show Driving Model on Screen.
+
 LanPilot 2026-12-27
 ===================
 * The Jetson's GPS receiver can use the Jetlink cable.
