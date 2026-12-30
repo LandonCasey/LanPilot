@@ -14,6 +14,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.confidence_ball import ConfidenceB
 from openpilot.selfdrive.ui.sunnypilot.onroad.family_mode import FamilyModeSign
 from openpilot.selfdrive.ui.sunnypilot.onroad.long_indicator import LongIndicatorTizi
 from openpilot.selfdrive.ui.sunnypilot.onroad.mark_prompt import MarkPrompt
+from openpilot.selfdrive.ui.sunnypilot.onroad.model_name import ModelNameSign
 from openpilot.selfdrive.ui.sunnypilot.onroad.hand_steer_sign import HandSteerSign
 from openpilot.selfdrive.ui.sunnypilot.onroad.parking_guide import ParkingGuide
 from openpilot.selfdrive.ui.sunnypilot.onroad.pass_prompt import PassPrompt
@@ -56,6 +57,7 @@ class HudRendererSP(HudRenderer):
     self._confidence_ball = ConfidenceBallTizi()
     self._satellites = SatelliteIndicator()
     self._family_mode = FamilyModeSign()
+    self._model_name = ModelNameSign()
     self._mark_prompt = MarkPrompt()
     self._pass_prompt = PassPrompt()
     self._parking_guide = ParkingGuide()
@@ -158,6 +160,8 @@ class HudRendererSP(HudRenderer):
       button_x = rect.x + rect.width - UI_BORDER_SIZE - EXP_BUTTON_SIZE
       button_y = rect.y + UI_BORDER_SIZE
       self._speed_assist_button.render(rl.Rectangle(button_x, button_y, EXP_BUTTON_SIZE, EXP_BUTTON_SIZE))
+    self._model_name.button_size = EXP_BUTTON_SIZE if ui_state.long_ready else 0
+    self._model_name.render(rect)
     self._long_indicator.render(rect)
     if ui_state.confidence_ball:
       self._confidence_ball.render(rect)

@@ -39,7 +39,7 @@ class UIStateZP:
     self._steer_rail_schedule = None
     # Set Speed Assist (ExperimentalModeSetSpeed), the quick toggles' switch since chill mode went
     self.speed_assist: bool = False
-    # the carrying model's short name for the home screens; None with HomeShowActiveModel off
+    # the carrying model's short name for the home screens and the 3X's driving screen; None with HomeShowActiveModel off
     self.home_model_name: str | None = None
     # lane center assist on (Blendful): its center line shows
     self.lane_center: bool = False

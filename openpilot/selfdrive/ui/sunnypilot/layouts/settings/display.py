@@ -63,8 +63,8 @@ class DisplayLayout(Widget):
     )
     self._home_model_toggle = toggle_item_sp(
       param="HomeShowActiveModel",
-      title=lambda: tr("Show Driving Model on Home Screen"),
-      description=lambda: tr("Name the active driving model on the offroad home screen."),
+      title=lambda: tr("Show Driving Model on Screen"),
+      description=lambda: tr("Name the active driving model on the home screen and, on a comma 3X, at the top right while driving."),
     )
     self._screensaver_toggle = toggle_item_sp(
       param="ScreenSaverEnabled",
